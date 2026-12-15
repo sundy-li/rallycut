@@ -1,5 +1,29 @@
 # 处理 FPS、预处理优化与 VideoToolbox A/B
 
+## 可复用的 BlurBall 基准（M5 Max，macOS 26.6）
+
+```bash
+.venv/bin/python scripts/benchmark_detector.py --repeats 5 > /tmp/detector.json
+# 可指定 --video PATH；单后端用 --modes mps、--modes coreml 或 --modes cpu
+# 配好 RALLYCUT_LABELS_DIR 后，另测回合效果
+just eval run --backend mps --compare v17 --gate
+just eval run --backend coreml --compare v17 --gate
+```
+
+需本地权重和所选后端（Core ML 需已转换包）。默认用 `site/public/media/rallycut-demo.mp4` 前 120 帧，按解码顺序每 3 帧一窗、4 窗一批，不模拟切镜；核对 JSON 中输入和权重哈希。预热 3 批，计时 50 批 `predict_heatmaps`，含归一化、传输、同步取回和可能的 IPC，不含解码、缩放、取峰、跟踪。初始化和首批另列；同进程可能复用导入和编译缓存，比较启动开销请分进程跑。以下是一次结果，非性能门限。
+
+| 配置 | 帧/s | 批延迟 P50/P95 ms |
+|---|---:|---:|
+| MPS FP32 | 242.41 | 48.99 / 53.02 |
+| MPS FP32 channels_last（含布局转换） | 215.56 | 55.26 / 58.68 |
+| Core ML FP16 子进程 | 548.08 | 21.54 / 24.68 |
+
+首轮逐帧原始检测均共 61 点，布局实验与 MPS 完全相同但更慢，不采用。Core ML 有 53 帧坐标或分数不同，逐帧数量相同，双方都只有一个点的 48 帧最大位移 0.270 原片像素。这是数值一致性，不是球检测准确率。另用两套既有 L0 缓存回放，6 个 dev 视频均通过 v17 门禁，回合 TP/FP/FN = 244/3/11，F1 0.972；新后端必须重新生成缓存再评分，见 [evaluation.md](evaluation.md)。
+
+同一 demo 全片 29.439 秒，分进程直接 `neural_analysis.analyze`（无音频、无桌面，879 分析帧），单次 MPS / Core ML 调用墙钟 4.91 / 7.89 秒，流水线 4.38 / 6.25 秒，其中前向 4.32 / 6.20 秒。短片出现与热态相反的结果，不能仅归因于初始化；应逐批记录 batch=1/4 首次和重复调用耗时，再验证固定形状填充与常驻进程。
+
+参考 tensa 的 `crates/cuda/src/graph.rs`（重复提交图回放）和 `crates/metal/src/buffer.rs`（共享存储）。本模型是卷积网络，优先测固定形状、复用归一化缓冲和减少热图复制，不能让下批覆盖仍在后处理的输出。长片另测解码瓶颈。CUDA Graph 需 NVIDIA 实机与支持该执行路径的后端验证，本次未测。
+
 ## 2026-11：实时预览限额与 Apple silicon Core ML
 
 同一场 50 分钟观众视角比赛（1080p H.264，93,081 个分析帧），M5 Max，同一驱动脚本模拟桌面 worker（含实时候选回调与 JSON 序列化，不含声音融合与 Go 指纹校验）。每行是一次新进程整场运行；单次测量，温度与后台负载会带来几个百分点波动。
