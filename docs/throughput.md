@@ -4,6 +4,12 @@
 
 统一微测：M5 Max，默认 demo 前 120 帧，Core ML 子进程，先依次对前 4/1/2/3/6/7 个窗口取热图哈希，再循环 10 批完整输入，每轮 30 批、5 轮取 FPS 中位数。只计 `predict_heatmaps`，不代表整片速度。下方历史回放不适用于新源码，L0 需重建。
 
+### 2026-12-16 · 11 Rust RGB CHW 连续输入（实验引擎）
+
+基于 `c32f429`，复用三个通道的连续 uint8 缓冲。`.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --threads 16 --workers 4 --chw`，另加 `--fraction 1/5`，分别追加 `--audit` 与 `BlurBallDetector.prepare_frame` 的连续化输出比较。M5 Max，`0041` 前 4,394 / 8,788 帧哈希全部一致，PTS 偏差 <1 µs。
+
+从解码到单帧连续 RGB CHW，各单次：1/10 Python 163.39 vs Rust 608.11 FPS；1/5 Python 50.527 s / 173.93 FPS vs Rust 13.574 s / 647.40 FPS，累计 CPU 127.57 vs 158.23 s。Rust 仿射累计 11.127 s，通道排列仅 0.109 s，优先优化前者。未含切镜、组窗、归一化或模型执行；与 10 的输出口径不同。
+
 ### 2026-12-16 · 10 Rust 定点仿射缩放（实验引擎）
 
 基于 `2188008` 的有序 BGR 输出，按 `prepare_frame` 的 float32 矩阵预计算逆向采样表，双线性插值、越界填零、复用 512×288 BGR 缓冲。`.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --threads 16 --workers 4 --affine`，另加 `--fraction 1/5` 扩大验证，分别追加 `--audit` 单测逐帧哈希。

@@ -14,7 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'engine/target/release/rallycut-decode-bench'
 
 
-def opencv(video, limit, audit, affine):
+def opencv(video, limit, audit, mode):
+    if mode == 'chw':
+        import sys
+        sys.path.insert(0, str(ROOT / 'vision'))
+        from pretrained import BlurBallDetector
     pts, hashes = [], []
     start = time.perf_counter()
     cap = cv2.VideoCapture(str(video), cv2.CAP_FFMPEG)
@@ -26,13 +30,15 @@ def opencv(video, limit, audit, affine):
             t = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
             if t > limit:
                 break
-            if affine:
+            if mode == 'chw':
+                frame = np.ascontiguousarray(BlurBallDetector.prepare_frame(frame)[0])
+            elif mode == 'affine':
                 h, w = frame.shape[:2]
                 s = min(512/w, 288/h)
                 matrix = np.float32([[s, 0, (512-w*s)/2], [0, s, (288-h*s)/2]])
                 frame = cv2.warpAffine(frame, matrix, (512, 288), flags=cv2.INTER_LINEAR)
             pts.append(t)
-            size = list(frame.shape[1::-1])
+            size = list(frame.shape[::-1][:2] if mode == 'chw' else frame.shape[1::-1])
             if audit:
                 hashes.append(hashlib.sha256(frame).hexdigest())
         seconds = time.perf_counter() - start
@@ -56,7 +62,9 @@ def main():
     p.add_argument('--workers', nargs='+', type=int, choices=range(9),
                    help='BGR only: 0 inline, 1-8 parallel conversion workers')
     p.add_argument('--audit', action='store_true', help='hash every BGR frame; not a speed test')
-    p.add_argument('--affine', action='store_true', help='compare 512x288 letterboxed BGR')
+    fmt = p.add_mutually_exclusive_group()
+    fmt.add_argument('--affine', dest='mode', action='store_const', const='affine', default='bgr')
+    fmt.add_argument('--chw', dest='mode', action='store_const', const='chw', help='compare contiguous RGB CHW against prepare_frame')
     args = p.parse_args()
     video = args.video.resolve(strict=True)
     duration = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
@@ -64,10 +72,10 @@ def main():
     limit = duration / int(args.fraction.split('/')[-1])
     cv2.setNumThreads(1)
     cases = [('opencv', None, 0)]
-    extras = not (args.audit or args.workers or args.affine)
+    extras = not (args.audit or args.workers or args.mode != 'bgr')
     if extras:
         cases.append(('decode', args.threads[0], 0))
-    cases.extend(('affine' if args.affine else 'bgr', t, w) for t in args.threads for w in (args.workers or [0]))
+    cases.extend((args.mode, t, w) for t in args.threads for w in (args.workers or [0]))
     if extras:
         cases.append(('small', args.threads[0], 0))
     mismatch = False
@@ -77,14 +85,14 @@ def main():
             continue
         before = cpu(threads is not None)
         if threads is None:
-            reference = row = opencv(video, limit, args.audit, args.affine)
+            reference = row = opencv(video, limit, args.audit, args.mode)
         else:
             command = [str(BIN), str(video), str(limit), mode, str(threads), str(workers)]
             row = json.loads(subprocess.check_output(command + (['audit'] if args.audit else [])))
         used = cpu(threads is not None) - before
         pts = row['pts']
         delta = max(abs(a-b) for a, b in zip(pts, reference['pts'], strict=True))
-        if delta > 1e-6 or (mode in ('bgr', 'affine') and row['size'] != reference['size']):
+        if delta > 1e-6 or (mode in ('bgr', 'affine', 'chw') and row['size'] != reference['size']):
             raise RuntimeError(f'{mode}: PTS or size mismatch, max delta {delta}')
         result = dict(mode=mode, threads=threads, fraction=args.fraction, frames=len(pts),
                       size=row['size'], max_pts_us=round(delta*1e6, 4))
@@ -104,10 +112,10 @@ def main():
             seconds = row['seconds']
             result.update(seconds=round(seconds, 3), fps=round(len(pts)/seconds, 2),
                           cpu_seconds=round(used, 3), cpu_percent=round(100*used/seconds),
-                          affine_seconds=row.get('affine_seconds'), swscale_seconds=row.get('conversion'))
+                          chw_seconds=row.get('chw_seconds'), affine_seconds=row.get('affine_seconds'), swscale_seconds=row.get('conversion'))
         print(json.dumps(result), flush=True)
     if mismatch:
-        raise SystemExit('BGR pixels differ from OpenCV')
+        raise SystemExit('frame bytes differ from reference')
 
 
 if __name__ == '__main__':

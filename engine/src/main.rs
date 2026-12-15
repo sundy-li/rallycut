@@ -9,11 +9,31 @@ use std::time::Instant;
 mod affine;
 mod pool;
 
+fn rgb_chw(bgr: &[u8], out: &mut [u8]) {
+    let n = bgr.len() / 3;
+    let (red, rest) = out.split_at_mut(n);
+    let (green, blue) = rest.split_at_mut(n);
+    for (((r, g), b), p) in red.iter_mut().zip(green).zip(blue).zip(bgr.chunks_exact(3)) {
+        *r = p[2];
+        *g = p[1];
+        *b = p[0];
+    }
+}
+
+#[test]
+fn channel_order() {
+    let mut out = [0; 6];
+    rgb_chw(&[1, 2, 3, 4, 5, 6], &mut out);
+    assert_eq!(out, [3, 6, 2, 5, 1, 4]);
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context("expected video path")?;
     let limit: f64 = args.next().context("expected seconds")?.parse()?;
-    let mode = args.next().context("expected decode, bgr or small")?;
+    let mode = args
+        .next()
+        .context("expected decode, bgr, small, affine or chw")?;
     let threads: usize = args.next().context("expected thread count")?.parse()?;
     let mut audit = false;
     let mut workers = 0usize;
@@ -24,7 +44,7 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let resize = mode == "affine";
+    let resize = matches!(mode.as_str(), "affine" | "chw");
     ensure!(
         workers == 0 || mode == "bgr" || resize,
         "workers require full BGR conversion"
@@ -49,7 +69,7 @@ fn main() -> Result<()> {
     let mut decoder = context.decoder().video()?;
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
-        "decode" | "bgr" | "affine" => (w, h),
+        "decode" | "bgr" | "affine" | "chw" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -82,6 +102,8 @@ fn main() -> Result<()> {
     let mut completed = 0;
     let mut transform = resize.then(|| affine::Affine::new(w, h));
     let mut affine_seconds = 0.;
+    let mut chw = (mode == "chw").then(|| vec![0; 3 * affine::WIDTH * affine::HEIGHT]);
+    let mut chw_seconds = 0.;
     let mut consume = |output: &Video, seconds: f64| {
         completed += 1;
         conversion += seconds;
@@ -89,6 +111,15 @@ fn main() -> Result<()> {
             let before = Instant::now();
             let pixels = std::hint::black_box(transform.apply(output));
             affine_seconds += before.elapsed().as_secs_f64();
+            let pixels = if let Some(out) = &mut chw {
+                let start = Instant::now();
+                rgb_chw(pixels, out);
+                let data = std::hint::black_box(out.as_slice());
+                chw_seconds += start.elapsed().as_secs_f64();
+                data
+            } else {
+                pixels
+            };
             if audit {
                 hashes.push(format!("{:x}", Sha256::digest(pixels)));
             }
@@ -155,7 +186,7 @@ fn main() -> Result<()> {
     println!(
         "{}",
         json!({"seconds":seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
-        "workers":workers,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
+        "workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())
 }
