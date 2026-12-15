@@ -6,13 +6,24 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
+mod pool;
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context("expected video path")?;
     let limit: f64 = args.next().context("expected seconds")?.parse()?;
     let mode = args.next().context("expected decode, bgr or small")?;
     let threads: usize = args.next().context("expected thread count")?.parse()?;
-    let audit = args.next().as_deref() == Some("audit");
+    let mut audit = false;
+    let mut workers = 0usize;
+    for arg in args {
+        if arg == "audit" {
+            audit = true;
+        } else {
+            workers = arg.parse()?;
+        }
+    }
+    ensure!(workers == 0 || mode == "bgr", "workers require bgr mode");
     ensure!(limit.is_finite() && limit > 0. && threads <= 64);
     ffmpeg::init()?;
     let start = Instant::now();
@@ -40,7 +51,12 @@ fn main() -> Result<()> {
         }
         _ => anyhow::bail!("unknown mode"),
     };
-    let mut scaler = if mode == "decode" {
+    let mut pool = if workers > 0 {
+        Some(pool::Pool::new(workers, decoder.format(), w, h)?)
+    } else {
+        None
+    };
+    let mut scaler = if mode == "decode" || pool.is_some() {
         None
     } else {
         Some(scaling::Context::get(
@@ -58,6 +74,22 @@ fn main() -> Result<()> {
     let mut pts = vec![];
     let mut hashes = vec![];
     let mut conversion = 0.;
+    let mut completed = 0;
+    let mut consume = |output: &Video, seconds: f64| {
+        completed += 1;
+        conversion += seconds;
+        if audit {
+            let mut hash = Sha256::new();
+            for row in output
+                .data(0)
+                .chunks_exact(output.stride(0))
+                .take(oh as usize)
+            {
+                hash.update(&row[..ow as usize * 3]);
+            }
+            hashes.push(format!("{:x}", hash.finalize()));
+        }
+    };
     'packets: loop {
         let mut packet = Packet::empty();
         match packet.read(&mut input) {
@@ -85,27 +117,31 @@ fn main() -> Result<()> {
             if let Some(scaler) = &mut scaler {
                 let before = Instant::now();
                 scaler.run(&frame, &mut output)?;
-                conversion += before.elapsed().as_secs_f64();
-                if audit {
-                    let mut hash = Sha256::new();
-                    for row in output
-                        .data(0)
-                        .chunks_exact(output.stride(0))
-                        .take(oh as usize)
-                    {
-                        hash.update(&row[..ow as usize * 3]);
-                    }
-                    hashes.push(format!("{:x}", hash.finalize()));
-                }
+                consume(&output, before.elapsed().as_secs_f64());
+            } else if let Some(pool) = &mut pool {
+                let buffer = if pool.full() {
+                    let (ready, seconds) = pool.next()?.context("missing output")?;
+                    consume(&ready, seconds);
+                    ready
+                } else {
+                    Video::empty()
+                };
+                pool.submit(std::mem::replace(&mut frame, Video::empty()), buffer)?;
             }
         }
     }
+    if let Some(mut pool) = pool {
+        while let Some((ready, seconds)) = pool.next()? {
+            consume(&ready, seconds);
+        }
+    }
+    ensure!(mode == "decode" || completed == pts.len(), "lost output");
     let seconds = start.elapsed().as_secs_f64();
     ensure!(!pts.is_empty(), "no frames");
     println!(
         "{}",
         json!({"seconds":seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
-        "size":[ow,oh],"avcodec":codec::version()})
+        "workers":workers,"size":[ow,oh],"avcodec":codec::version()})
     );
     Ok(())
 }

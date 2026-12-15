@@ -4,6 +4,29 @@
 
 统一微测：M5 Max，默认 demo 前 120 帧，Core ML 子进程，先依次对前 4/1/2/3/6/7 个窗口取热图哈希，再循环 10 批完整输入，每轮 30 批、5 轮取 FPS 中位数。只计 `predict_heatmaps`，不代表整片速度。下方历史回放不适用于新源码，L0 需重建。
 
+### 2026-12-16 · 09 Rust 并行颜色转换（实验引擎）
+
+对照 `d8b410f` 的串行策略（本轮 `--workers 0`）。沿用 08 的 M5 Max 和 `0041`，固定 16 个解码线程；每个转换线程独占 swscale 上下文，轮转分发 AVFrame，按输入顺序收回 BGR 并循环使用缓冲。每线程最多两个未收回任务。仅测解码到全尺寸 BGR，不含模型、切镜或跨进程传输。各配置每段一次，CPU 秒为累计值，`swscale_seconds` 是多个线程耗时之和。
+
+| 转换线程 | 1/10 FPS | 1/5 FPS | 1/5 墙钟 s | 1/5 CPU s |
+|---|---:|---:|---:|---:|
+| OpenCV | 202.98 | 203.85 | 43.111 | 118.18 |
+| 0（串行） | 232.31 | 231.98 | 37.882 | 111.48 |
+| 1 | 227.13 | — | — | — |
+| 2 | 400.70 | — | — | — |
+| 4 | 684.73 | 692.32 | 12.694 | 144.70 |
+| 6 | 675.60 | 657.68 | 13.362 | 152.31 |
+| 8 | 642.77 | — | — | — |
+
+4 线程在两段均最快，1/5 吞吐为串行 2.98 倍，累计 CPU 时间增加约 30%。另跑像素审计：1/5 共 8,788 帧（0/4/6），公开 demo 完整 882 帧（自动解码线程，转换 1/2/4/6/8），逐帧 BGR SHA-256 均与 OpenCV 一致，PTS 最大差异低于 1 微秒。未切换桌面默认路径；接入模型前需复测 CPU 争用。
+
+```bash
+cargo build --release --locked --manifest-path engine/Cargo.toml
+.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --threads 16 --workers 0 1 2 4 6 8
+.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --fraction 1/5 --threads 16 --workers 0 4 6
+.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --fraction 1/5 --threads 16 --workers 0 4 6 --audit
+```
+
 ### 2026-12-15 · 08 Rust FFmpeg 解码实验（未接入生产）
 
 独立 `engine/` Cargo workspace，首版单二进制。POSIX、Rust、pkg-config、libclang、FFmpeg 8 开发库（avformat/avcodec/avutil/swscale），沿用项目 Python 环境和 ffprobe。单视频流、无旋转、起始时间已知的本地视频。代码按解码时间戳和流 time_base 比较，从流起点计秒；不按 FPS 推算。运行：
