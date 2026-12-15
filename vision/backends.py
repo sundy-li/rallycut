@@ -62,7 +62,9 @@ class CoreMLBackend:
             if chunk.shape[0] in (1, 4):
                 outputs.append(self.model.predict({"frames": chunk.astype("float32")})["heatmap"])
             else:
-                padded = np.repeat(chunk[-1:], 4, axis=0)
+                padded = np.empty((4, *chunk.shape[1:]), dtype=chunk.dtype)
+                padded[:len(chunk)] = chunk
+                padded[len(chunk):] = chunk[-1]
                 outputs.append(
                     self.model.predict({"frames": padded.astype("float32")})["heatmap"][: chunk.shape[0]]
                 )

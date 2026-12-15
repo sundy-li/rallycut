@@ -23,6 +23,21 @@ def _package():
 PACKAGE = _package()
 
 
+class BatchTests(unittest.TestCase):
+    def test_padding_preserves_real_windows(self):
+        from unittest.mock import Mock
+        backend = backends.CoreMLBackend.__new__(backends.CoreMLBackend)
+        backend.model = Mock()
+        backend.model.predict.side_effect = lambda data: {'heatmap': data['frames']}
+        for n in range(1, 9):
+            batch = np.arange(n, dtype=np.float32)[:, None]
+            np.testing.assert_array_equal(backend.predict(batch), batch)
+            if n % 4 in (2, 3):
+                tail = backend.model.predict.call_args.args[0]['frames']
+                self.assertEqual(len(tail), 4)
+                np.testing.assert_array_equal(tail[n % 4:], n - 1)
+
+
 class NormalizeTests(unittest.TestCase):
     def test_shared_normalization_matches_detector_path(self):
         rng = np.random.default_rng(0)
