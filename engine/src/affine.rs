@@ -55,6 +55,19 @@ impl Affine {
         let src = frame.data(0);
         for (y, row) in self.y.iter().zip(self.pixels.chunks_exact_mut(WIDTH * 3)) {
             for (x, p) in self.x.iter().zip(row.chunks_exact_mut(3)) {
+                // Check the entire 2x2 footprint once, not per tap and channel.
+                if x.base >= 0 && x.base + 1 < w && y.base >= 0 && y.base + 1 < h {
+                    let offset = y.base as usize * stride + x.base as usize * 3;
+                    let top = &src[offset..offset + 6];
+                    let bottom = &src[offset + stride..offset + stride + 6];
+                    for (c, value) in p.iter_mut().enumerate() {
+                        let line =
+                            |s: &[u8]| s[c] as u32 * (32 - x.frac) + s[c + 3] as u32 * x.frac;
+                        *value =
+                            ((line(top) * (32 - y.frac) + line(bottom) * y.frac + 512) >> 10) as u8;
+                    }
+                    continue;
+                }
                 let sample = |i: i32, j: i32, c: usize| -> u32 {
                     if i < 0 || j < 0 || i >= w || j >= h {
                         return 0;
@@ -72,4 +85,18 @@ impl Affine {
         }
         &self.pixels
     }
+}
+
+#[test]
+fn letterbox_blends_with_black_at_the_source_edge() {
+    let mut frame = Video::new(ffmpeg_next::format::Pixel::BGR24, 144, 144);
+    frame.data_mut(0).fill(200);
+    let mut affine = Affine::new(144, 144);
+    let pixels = affine.apply(&frame);
+    let at = |x: usize, y: usize| pixels[(y * WIDTH + x) * 3];
+    assert_eq!(at(110, 0), 0);
+    assert_eq!(at(111, 0), 100);
+    assert_eq!(at(112, 0), 200);
+    assert_eq!(at(399, 287), 50);
+    assert_eq!(at(400, 287), 0);
 }
