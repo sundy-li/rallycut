@@ -4,6 +4,12 @@
 
 统一微测：M5 Max，默认 demo 前 120 帧，Core ML 子进程，先依次对前 4/1/2/3/6/7 个窗口取热图哈希，再循环 10 批完整输入，每轮 30 批、5 轮取 FPS 中位数。只计 `predict_heatmaps`，不代表整片速度。下方历史回放不适用于新源码，L0 需重建。
 
+### 2026-12-16 · 10 Rust 定点仿射缩放（实验引擎）
+
+基于 `2188008` 的有序 BGR 输出，按 `prepare_frame` 的 float32 矩阵预计算逆向采样表，双线性插值、越界填零、复用 512×288 BGR 缓冲。`.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --threads 16 --workers 4 --affine`，另加 `--fraction 1/5` 扩大验证，分别追加 `--audit` 单测逐帧哈希。
+
+M5 Max，`0041`，解码至缩放后 BGR，每配置各一次。1/10 OpenCV 163.25 vs Rust 597.32 FPS；1/5 OpenCV 51.264 s / 171.43 FPS vs Rust 14.514 s / 605.47 FPS（3.53 倍），累计 CPU 132.33 vs 169.26 s。Rust 仿射累计 12.124 s，与转换重叠。1/10、1/5 共用前缀（4,394 / 8,788 帧）、公开 demo 前 89 帧、合成 640×480 FFV1 全 25 帧均无 BGR 哈希差异，PTS 偏差 <1 µs。尚未含 RGB CHW、镜头监测和推理，不等价于完整分析。
+
 ### 2026-12-16 · 09 Rust 并行颜色转换（实验引擎）
 
 对照 `d8b410f` 的串行策略（本轮 `--workers 0`）。沿用 08 的 M5 Max 和 `0041`，固定 16 个解码线程；每个转换线程独占 swscale 上下文，轮转分发 AVFrame，按输入顺序收回 BGR 并循环使用缓冲。每线程最多两个未收回任务。仅测解码到全尺寸 BGR，不含模型、切镜或跨进程传输。各配置每段一次，CPU 秒为累计值，`swscale_seconds` 是多个线程耗时之和。

@@ -6,6 +6,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
+mod affine;
 mod pool;
 
 fn main() -> Result<()> {
@@ -23,7 +24,11 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    ensure!(workers == 0 || mode == "bgr", "workers require bgr mode");
+    let resize = mode == "affine";
+    ensure!(
+        workers == 0 || mode == "bgr" || resize,
+        "workers require full BGR conversion"
+    );
     ensure!(limit.is_finite() && limit > 0. && threads <= 64);
     ffmpeg::init()?;
     let start = Instant::now();
@@ -44,7 +49,7 @@ fn main() -> Result<()> {
     let mut decoder = context.decoder().video()?;
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
-        "decode" | "bgr" => (w, h),
+        "decode" | "bgr" | "affine" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -75,10 +80,19 @@ fn main() -> Result<()> {
     let mut hashes = vec![];
     let mut conversion = 0.;
     let mut completed = 0;
+    let mut transform = resize.then(|| affine::Affine::new(w, h));
+    let mut affine_seconds = 0.;
     let mut consume = |output: &Video, seconds: f64| {
         completed += 1;
         conversion += seconds;
-        if audit {
+        if let Some(transform) = &mut transform {
+            let before = Instant::now();
+            let pixels = std::hint::black_box(transform.apply(output));
+            affine_seconds += before.elapsed().as_secs_f64();
+            if audit {
+                hashes.push(format!("{:x}", Sha256::digest(pixels)));
+            }
+        } else if audit {
             let mut hash = Sha256::new();
             for row in output
                 .data(0)
@@ -141,7 +155,7 @@ fn main() -> Result<()> {
     println!(
         "{}",
         json!({"seconds":seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
-        "workers":workers,"size":[ow,oh],"avcodec":codec::version()})
+        "workers":workers,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())
 }
