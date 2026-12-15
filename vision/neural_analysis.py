@@ -12,7 +12,7 @@ from visual import update_tracks
 from shot_boundary import ShotMonitor
 from inference_pipeline import run_batches
 from performance import ProcessingRate
-from video_decode import open_capture
+from video_decode import decoded_frames,open_capture
 from audio_features import impact_times
 from rally_transits import side_view
 from rally_state import BallValidity,resegment,validate_net_region,VERSION as RALLY_VERSION
@@ -159,7 +159,6 @@ class DetectionRun:
         self.decode_state={};self.rates=None;self.stages=None
 
     def run(self,on_record):
-        import cv2
         import numpy as np
         detector,monitor,duration,batch_size=self.detector,self.monitor,self.duration,self.batch_size
         previous_t=-1.0
@@ -178,13 +177,13 @@ class DetectionRun:
             nonlocal previous_t
             window,batch=[],[];last_tensor=None;last_shot=None
             cap=open_capture(self.video_path,self.decoder,self.decode_state)
+            frames=decoded_frames(cap,self.pipeline and self.decoder=='opencv')
             try:
                 if not cap.isOpened():raise ValueError('无法打开比赛视频')
-                while cap.grab():
+                for ok,frame,pts_ms in frames:
                     self.decoded+=1
-                    ok,frame=cap.retrieve()
                     if not ok:raise ValueError(f'视频解码失败: frame {self.decoded}')
-                    timestamp=float(cap.get(cv2.CAP_PROP_POS_MSEC))/1000
+                    timestamp=float(pts_ms)/1000
                     if not math.isfinite(timestamp) or timestamp<=previous_t:raise ValueError('解码器未提供单调时间戳')
                     previous_t=timestamp
                     if timestamp>duration:break
@@ -202,7 +201,9 @@ class DetectionRun:
                 if batch:yield batch
                 if self.decoded<3 or previous_t<duration-max(1.0,duration*.002):
                     raise ValueError('视频过短或提前结束，不保存不完整结果')
-            finally:cap.release()
+            finally:
+                frames.close()
+                cap.release()
 
         self.rates=ProcessingRate()
         try:

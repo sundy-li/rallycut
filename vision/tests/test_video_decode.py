@@ -6,10 +6,35 @@ import unittest
 from unittest.mock import patch,Mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from video_decode import open_capture,VideoToolboxCapture
+from video_decode import decoded_frames,open_capture,VideoToolboxCapture
 
 
 class VideoDecodeTests(unittest.TestCase):
+    def test_prefetch_preserves_pts_and_propagates_errors(self):
+        for prefetch in (False, True):
+            cap = Mock()
+            cap.grab.side_effect = [True, True, RuntimeError('decode failed')]
+            cap.retrieve.side_effect = [(True, 'a'), (True, 'b')]
+            cap.get.side_effect = [0.0, 40.7]
+            frames = decoded_frames(cap, prefetch)
+            self.assertEqual(next(frames), (True, 'a', 0.0))
+            self.assertEqual(next(frames), (True, 'b', 40.7))
+            with self.assertRaisesRegex(RuntimeError, 'decode failed'):
+                next(frames)
+
+    def test_close_joins_at_most_one_pending_read(self):
+        import threading
+        workers = []
+        cap = Mock()
+        cap.grab.side_effect = lambda: workers.append(threading.current_thread()) or True
+        cap.retrieve.return_value = (True, 'frame')
+        frames = decoded_frames(cap, True)
+        next(frames)
+        frames.close()
+        self.assertEqual(len(workers), 2)
+        self.assertIs(workers[0], workers[1])
+        self.assertFalse(workers[0].is_alive())
+
     def test_default_has_no_pyav_or_hardware_requirement(self):
         import cv2
         state={}

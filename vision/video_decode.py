@@ -55,6 +55,33 @@ class VideoToolboxCapture:
     def release(self):self.container.close()
 
 
+def decoded_frames(cap, prefetch):
+    """One outstanding OpenCV read, joined before the owner releases cap."""
+    import cv2
+    from concurrent.futures import ThreadPoolExecutor
+
+    def read():
+        if not cap.grab():
+            return None
+        ok, frame = cap.retrieve()
+        return ok, frame, cap.get(cv2.CAP_PROP_POS_MSEC) if ok else None
+
+    if not prefetch:
+        while (item := read()) is not None:
+            yield item
+        return
+    # Only the worker touches the capture during iteration. Pair each PTS
+    # with its pixels before advancing; shot state stays on the producer.
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix='rallycut-read') as pool:
+        pending = pool.submit(read)
+        while (item := pending.result()) is not None:
+            if not item[0]:
+                yield item
+                return
+            pending = pool.submit(read)
+            yield item
+
+
 def open_capture(path,decoder,state):
     import cv2
     state.update(decoder=decoder,hardware_decode=False)
