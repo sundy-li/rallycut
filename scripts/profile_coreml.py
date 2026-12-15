@@ -18,9 +18,13 @@ from neural_analysis import analyze
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--video', type=Path, default=ROOT / 'site/public/media/rallycut-demo.mp4')
+    parser.add_argument('--fraction', choices=('1/10', '1/5', '1'), default='1',
+                        help='profile this prefix of the source duration (default: full video)')
     args = parser.parse_args()
-    duration = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
+    source_seconds = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
         'format=duration', '-of', 'csv=p=0', str(args.video)]))
+    # DetectionRun stops on decoded PTS; keep the original codec and frame cadence.
+    duration = source_seconds / {'1/10': 10, '1/5': 5, '1': 1}[args.fraction]
     os.environ['RALLYCUT_RUNTIME'] = 'coreml'
     batches = []
     detections = hashlib.sha256()
@@ -43,7 +47,8 @@ def main():
         raise RuntimeError('no Core ML child predictions')
     summary = result['summary']
     print(json.dumps(dict(seconds=round(elapsed, 4), frames=summary['sampled_frames'],
-        pipeline=summary['pipeline_timings'], raw_sha256=detections.hexdigest(),
+        fraction=args.fraction, source_seconds=source_seconds, limit_seconds=duration,
+        processing_fps=summary['processing_fps'], pipeline=summary['pipeline_timings'], raw_sha256=detections.hexdigest(),
         rallies_sha256=hashlib.sha256(json.dumps(result['rallies'], sort_keys=True).encode()).hexdigest(),
         windows_ms=batches)))
 
