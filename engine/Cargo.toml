@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "rallycut-decode-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ffmpeg-next = { version = "8", default-features = false, features = ["format", "software-scaling"] }
+anyhow = "1"
+sha2 = "0.10"
+serde_json = "1"

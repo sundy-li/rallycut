@@ -4,6 +4,30 @@
 
 统一微测：M5 Max，默认 demo 前 120 帧，Core ML 子进程，先依次对前 4/1/2/3/6/7 个窗口取热图哈希，再循环 10 批完整输入，每轮 30 批、5 轮取 FPS 中位数。只计 `predict_heatmaps`，不代表整片速度。下方历史回放不适用于新源码，L0 需重建。
 
+### 2026-12-15 · 08 Rust FFmpeg 解码实验（未接入生产）
+
+独立 `engine/` Cargo workspace，首版单二进制。POSIX、Rust、pkg-config、libclang、FFmpeg 8 开发库（avformat/avcodec/avutil/swscale），沿用项目 Python 环境和 ffprobe。单视频流、无旋转、起始时间已知的本地视频。代码按解码时间戳和流 time_base 比较，从流起点计秒；不按 FPS 推算。运行：
+
+```bash
+cargo build --release --locked --manifest-path engine/Cargo.toml
+.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --threads 0 4 8 16
+.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --fraction 1/5 --threads 0 16
+.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --fraction 1/5 --threads 0 16 --audit
+```
+
+M5 Max，`0041` 1080p HEVC 10-bit，前 1/10 共 4394 解码帧，前 1/5 共 8788 帧（非模型三帧窗）。各单次，打开文件到解码结束，不含推理、预取、哈希或子进程启动。CPU 秒取进程 user+system 差值，Rust 含启动和 JSON 输出，CPU% 为近似值。仅全尺寸 BGR 输出可横比；OpenCV 内置 avcodec 61.19.100，Rust 链接 62.11.100，差异不能单归于语言。
+
+| 路径 | 1/10 FPS | 1/5 FPS | 1/5 墙钟 s | 1/5 CPU s |
+|---|---:|---:|---:|---:|
+| OpenCV BGR | 195.95 | 192.21 | 45.720 | 124.88 |
+| Rust BGR 自动 | 213.72 | 220.57 | 39.843 | 117.39 |
+| Rust BGR 4 / 8 线程 | 206.80 / 218.24 | — | — | — |
+| Rust BGR 16 线程 | 221.65 | 225.90 | 38.901 | 114.52 |
+| Rust 只解码 | 734.19 | 728.57 | 12.062 | 93.13 |
+| Rust 直接缩至 512×288 BGR | 551.72 | 566.42 | 15.515 | 105.34 |
+
+另跑 `--audit`，逐帧 SHA-256 比较有效像素（不含行填充），1/10 自动、1/5 自动和 16 线程、公开 demo 全片 882 帧自动均零差异，PTS 最大差异低于 1 微秒。1/5 自动线程全尺寸 swscale 调用累计 39.57 s，与多线程解码重叠。优先尝试并行颜色转换，非盲目增加解码线程。直接缩小仅为 16:9 双三次实验，不等价于现有仿射预处理，也未计入切镜/几何；不据此声称模型提速或准确率不变。
+
 ### 2026-12-15 · 07 长片快速迭代
 
 日常 A/B 用 `.venv/bin/python scripts/profile_coreml.py --video <原片> --fraction 1/10`，有收益再用 `--fraction 1/5` 复核，最终验收用 `--fraction 1`（兼容旧命令，省略仍跑全片）。按原片时长取连续开头，依据解码 PTS 停止，不切文件、不转码、不抽帧。只对比同片同比例的帧数、原始检测和回合摘要；截断会改变最后的回合边界，片段不能代替全量准确率回归。
