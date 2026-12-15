@@ -60,15 +60,15 @@ class CoreMLBackend:
             chunk = batch[index:index + 4]
             index += 4
             if chunk.shape[0] in (1, 4):
-                outputs.append(self.model.predict({"frames": chunk.astype("float32")})["heatmap"])
+                outputs.append(self.model.predict({"frames": np.ascontiguousarray(chunk, dtype=np.float32)})["heatmap"])
             else:
                 padded = np.empty((4, *chunk.shape[1:]), dtype=chunk.dtype)
                 padded[:len(chunk)] = chunk
                 padded[len(chunk):] = chunk[-1]
                 outputs.append(
-                    self.model.predict({"frames": padded.astype("float32")})["heatmap"][: chunk.shape[0]]
+                    self.model.predict({"frames": np.ascontiguousarray(padded, dtype=np.float32)})["heatmap"][: chunk.shape[0]]
                 )
-        return np.concatenate(outputs, axis=0)
+        return outputs[0] if len(outputs) == 1 else np.concatenate(outputs, axis=0)
 
 
 class OnnxBackend:
