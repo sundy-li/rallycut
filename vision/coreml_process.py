@@ -154,5 +154,9 @@ def serve(path, input_name, output_name, reply_fd):
 
 if __name__ == '__main__':
     if len(sys.argv) == 6 and sys.argv[1] == 'serve':
+        # coremltools probes optional conversion frameworks on import. This
+        # isolated interpreter only predicts from a verified package; torch
+        # conversion and fallback both run outside it.
+        sys.modules.setdefault('torch', None)
         sys.exit(serve(*sys.argv[2:]))
     raise SystemExit('internal helper: started by ProcessCoreMLBackend')
