@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"rallycut/backend/analysis"
+	"rallycut/backend/project"
 	"rallycut/backend/runtimeenv"
 	"rallycut/backend/storage"
 	"rallycut/vision"
@@ -198,5 +200,19 @@ func TestPrebuiltBundleInstallation(t *testing.T) {
 	}
 	if _, checks := p.inspectRuntime(ctx); !allReady(checks) {
 		t.Fatalf("activated environment not usable: %+v", checks)
+	}
+	if os.Getenv("RALLYCUT_REQUIRE_NATIVE") == "1" {
+		clip, err := filepath.Abs("../../site/public/media/rallycut-demo.mp4")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := project.Video{Path: clip, Duration: 3, Width: 1280, Height: 720, Codec: "h264"}
+		result, err := analysis.Run(ctx, python, worker, v, func(float64, string) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Summary.Decoder != "rust-ffmpeg" || result.Summary.SampledFrames < 80 {
+			t.Fatal("installed native stream not selected or incomplete")
+		}
 	}
 }

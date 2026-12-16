@@ -12,6 +12,7 @@
 | React / Vite / TypeScript / lucide-react | 依赖已锁定 | 以 lockfile 的实际版本生成第三方清单 |
 | golang.org/x/image v0.41.0 | 依赖已锁定（BSD-3-Clause，Go 项目）；用于导出叠加的字体光栅化 | 发布时附带其 LICENSE |
 | 系统中文字体（STHeiti / Hiragino / 宋体） | 运行时读取用户系统字体渲染“回合 NN”，不复制、不打包 | 不随应用分发字体文件；成片内嵌少量字形的使用需按字体许可确认 |
+| Rust 视频引擎的 FFmpeg 动态库 | [FFmpeg 8.0.1](https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz)，SHA-256 `05ee0b03119b45c0bdb4df654b96802e909e0a752f72e4fe3794f487229e5a41` | 单独构建，禁用 GPL、nonfree 和自动发现，动态链接 LGPL 2.1+ 的 avcodec/avformat/avutil/swscale。对应源码、许可证和构建脚本随 macOS `Contents/Resources/Native`、Windows runtime `engine` 提供；可替换兼容库，macOS 替换后需重新签名。此项与下列音频/导出命令行工具不同。 |
 | FFmpeg / FFprobe | 优先复用本机版本；缺失时用户确认后下载 eugeneware/ffmpeg-static b6.1.1 对应平台构建，固定体积 / SHA-256，保存 `.LICENSE` 与构建来源 `.README` | 第三方平台构建不等于 FFmpeg 官方二进制；构建选项决定 LGPL / GPL 等义务。当前使用 libx264，自动下载不免除来源、许可与专利审查；不随安装包捆绑 |
 | Python | 优先复用兼容本机解释器；缺失时通过 uv 下载独立 CPython 3.12.12 至应用目录 | 核对 python-build-standalone、PSF 及所带动态库 notices，不能只看解释器顶层许可；未捆绑到应用包 |
 | uv 0.9.5 | 用户确认后下载平台可执行文件，固定 release / 体积 / SHA-256；仅用于应用目录中的 Python 准备，不注册系统 Python、不改全局 PATH | 保留 MIT / Apache-2.0 来源与许可引用（https://github.com/astral-sh/uv/tree/0.9.5）；更新版本时重新核对 |

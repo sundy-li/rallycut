@@ -1,4 +1,4 @@
-"""Experimental sparse full-resolution probes; Rust owns cut decisions."""
+"""Desktop native streams: Rust owns decode, shot decisions and ordered windows."""
 import json
 import math
 import os
@@ -10,14 +10,18 @@ import numpy as np
 from shot_boundary import ShotMonitor, ShotSnapshot
 
 
-def detect(binary, package, path, duration, on_record=None, monitor=None):
+def detect(binary, package, path, duration, on_record=None, monitor=None, detector=None):
     cv2.setNumThreads(1)
     monitor = monitor or ShotMonitor(geometry=True)
-    mode = 'stream' if on_record else 'geometry'
+    mode = 'portable' if detector else ('stream' if on_record else 'geometry')
+    env = os.environ.copy()
+    if package:
+        env['RC_BENCH_PACKAGE'] = str(package.resolve())
+    transform = None
     delivered = []
     indices, snapshots, cuts = [], [], []
     with subprocess.Popen([binary, path, str(duration), mode, '16', '4'],
-                          env={**os.environ, 'RC_BENCH_PACKAGE': str(package.resolve())},
+                          env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         try:
             while True:
@@ -25,6 +29,16 @@ def detect(binary, package, path, duration, on_record=None, monitor=None):
                 if not line:
                     raise RuntimeError(f'native stream closed: {child.wait()}')
                 header = json.loads(line)
+                if isinstance(header, dict) and 'inputs' in header:
+                    frames = header['inputs']
+                    n = len(frames)
+                    if not detector or transform is None or n not in (3, 6, 9, 12):
+                        raise ValueError('invalid native input batch')
+                    payload = child.stdout.read(n*3*288*512)
+                    tensors = np.frombuffer(payload, np.uint8).reshape(n//3,3,3,288,512)
+                    windows = [[(frame, transform) for frame in window] for window in tensors]
+                    rows = [row for window in detector.predict(windows) for row in window]
+                    header = {'frames':frames, 'points':rows}
                 if isinstance(header, dict) and 'frames' in header:
                     for (i,t), row in zip(header['frames'], header['points'], strict=True):
                         pos = bisect_right(indices, i)-1
@@ -41,6 +55,8 @@ def detect(binary, package, path, duration, on_record=None, monitor=None):
                 if not (0 < w <= 8192 and 0 < h <= 8192 and math.isfinite(t)):
                     raise ValueError('invalid geometry header')
                 frame = np.frombuffer(child.stdout.read(w*h*3), np.uint8).reshape(h,w,3)
+                if detector and transform is None:
+                    _, transform = detector.prepare_frame(frame)
                 if cut:
                     cuts.append(i)
                     monitor.cuts.append(t)
@@ -74,7 +90,7 @@ def detect(binary, package, path, duration, on_record=None, monitor=None):
 
 
 class NativeRun:
-    """Explicit developer-only desktop adapter. Never selected by the skill."""
+    """Desktop-only engine. The skill does not depend on a desktop binary."""
     def __init__(self, binary, path, duration, progress):
         import platform
         from pathlib import Path
@@ -83,23 +99,25 @@ class NativeRun:
         from backends import locate_artifact
         from coreml_model import sidecar_ok
         from pretrained import WEIGHTS_SHA256
-        if platform.system() != 'Darwin' or platform.machine() != 'arm64':
-            raise ValueError('experimental native engine requires Apple Silicon macOS')
-        if os.getenv('RALLYCUT_RUNTIME','auto').lower() not in ('auto','coreml'):
-            raise ValueError('native engine requires Core ML')
+        from pretrained import BlurBallDetector
         self.started = time.monotonic()
         self.binary = Path(binary)
         if not self.binary.is_absolute() or not self.binary.is_file():
             raise ValueError('RALLYCUT_NATIVE_ENGINE must be an absolute path to the local engine')
-        self.package = locate_artifact('coreml')
-        if not self.package or not sidecar_ok(self.package):
-            raise ValueError('Rust 试验引擎需要已验证的本地 Core ML 包')
+        self.package = None
+        if (platform.system() == 'Darwin' and platform.machine() == 'arm64' and
+                os.getenv('RALLYCUT_RUNTIME','auto').lower() in ('auto','coreml')):
+            self.package = locate_artifact('coreml')
+        if self.package and sidecar_ok(self.package):
+            self.detector = SimpleNamespace(device='coreml', precision='fp16', sha256=WEIGHTS_SHA256)
+        else:
+            self.package = None
+            self.detector = BlurBallDetector()
         self.path, self.duration = path, duration
-        self.detector = SimpleNamespace(device='coreml', precision='fp16', sha256=WEIGHTS_SHA256)
         self.monitor = ShotMonitor(geometry=True)
         self.calibration = self.calibration_error = None
         self.decode_state = {'decode_format':'rust-ffmpeg-bgr24'}
-        progress(0, 'Rust / Core ML 试验引擎')
+        progress(0, f'Rust / {self.detector.device} 视频分析')
 
     def run(self, on_record):
         from performance import ProcessingRate
@@ -109,7 +127,13 @@ class NativeRun:
             self.rates.add()
             on_record(record, raw)
 
-        result, _, _ = detect(self.binary, self.package, self.path, self.duration, consume, self.monitor)
+        try:
+            result, _, _ = detect(self.binary, self.package, self.path, self.duration, consume, self.monitor,
+                                  None if self.package else self.detector)
+        finally:
+            close = getattr(getattr(self.detector, 'backend', None), 'close', None)
+            if close:
+                close()
         self.decoded = len(result['pts'])
         self.duplicates = result['duplicates']
         self.unique = self.decoded-self.duplicates

@@ -28,8 +28,25 @@ func TestNativeIdentity(t *testing.T) {
 	}
 }
 
+func TestNativeInput(t *testing.T) {
+	v := project.Video{Path: "球赛.MP4", Width: 1920, Height: 1080, Codec: "hevc"}
+	if !nativeInput(v) {
+		t.Fatal("expected native stream")
+	}
+	for _, change := range []func(*project.Video){
+		func(p *project.Video) { p.Width = 720 }, func(p *project.Video) { p.Rotation = 90 },
+		func(p *project.Video) { p.Codec = "av1" }, func(p *project.Video) { p.Path = "clip.webm" },
+	} {
+		p := v
+		change(&p)
+		if nativeInput(p) {
+			t.Fatal("unsupported input passed", p)
+		}
+	}
+}
+
 func TestNativeEmbeddedWorker(t *testing.T) {
-	if os.Getenv("RALLYCUT_NATIVE_ENGINE") == "" || os.Getenv("RALLYCUT_NATIVE_E2E") != "1" {
+	if os.Getenv("RALLYCUT_NATIVE_E2E") != "1" {
 		t.Skip("explicit native E2E only")
 	}
 	root, err := filepath.Abs("../..")
@@ -43,7 +60,7 @@ func TestNativeEmbeddedWorker(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	v := project.Video{Path: filepath.Join(root, "site/public/media/rallycut-demo.mp4"), Duration: 29.439, HasAudio: true}
+	v := project.Video{Path: filepath.Join(root, "site/public/media/rallycut-demo.mp4"), Duration: 29.439, HasAudio: true, Width: 1280, Height: 720, Codec: "h264"}
 	python := filepath.Join(root, ".venv/bin/python")
 	var updates int
 	result, err := RunStreaming(ctx, python, worker, v, func(float64, string) {}, nil, func(s Stream) { updates++ })

@@ -54,6 +54,7 @@ case "$target" in
     wails build -clean -platform darwin/universal -ldflags "$ldflags"
     app="build/bin/RallyCut.app"
     verify_production "$app/Contents/MacOS/RallyCut"
+    bash scripts/install-native-macos.sh "$app" universal
     # Ad-hoc signature: required for Apple Silicon to launch an unsigned bundle.
     codesign --force --deep --sign - "$app"
     codesign --verify --deep --strict "$app"

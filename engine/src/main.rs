@@ -1,4 +1,5 @@
-//! Local benchmark only. JSON protocol consumed by scripts/benchmark_rust.py.
+//! Desktop streaming detector and benchmark modes. Portable streams use the
+//! installed model adapter instead of linking Apple-only frameworks.
 use anyhow::{ensure, Context, Result};
 use ffmpeg::{codec, format, software::scaling, util::frame::Video, Packet};
 use ffmpeg_next as ffmpeg;
@@ -51,15 +52,17 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let streaming = mode == "stream";
+    let portable = mode == "portable";
+    let streaming = mode == "stream" || portable;
     let geometry = streaming || mode == "geometry";
     let autonomous = mode == "autonomous" || geometry;
-    let inference = autonomous || matches!(mode.as_str(), "serial" | "parallel" | "points");
+    let inference =
+        (autonomous && !portable) || matches!(mode.as_str(), "serial" | "parallel" | "points");
     ensure!(
         !inference || cfg!(feature = "coreml"),
         "requires --features coreml"
     );
-    let batching = inference || matches!(mode.as_str(), "batch" | "fp32");
+    let batching = inference || portable || matches!(mode.as_str(), "batch" | "fp32");
     let mut cuts: Vec<usize> = if batching && !autonomous {
         serde_json::from_reader(std::io::stdin().lock())
             .context("batch expects JSON cut indices on stdin")?
@@ -103,7 +106,7 @@ fn main() -> Result<()> {
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
         "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
-        | "points" | "autonomous" | "geometry" | "stream" => (w, h),
+        | "points" | "autonomous" | "geometry" | "stream" | "portable" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -144,6 +147,20 @@ fn main() -> Result<()> {
     let stopped = std::cell::Cell::new(false);
     let ordered_pts = std::cell::RefCell::new(Vec::<f64>::new());
     let mut emit = |ids: &[usize], data: &[u8]| {
+        if portable {
+            use std::io::Write;
+            let ts = ordered_pts.borrow();
+            let frames: Vec<_> = ids.iter().map(|&i| (i, ts[i])).collect();
+            let mut out = std::io::stdout().lock();
+            if writeln!(out, "{}", json!({"inputs":frames}))
+                .and_then(|_| out.write_all(data))
+                .and_then(|_| out.flush())
+                .is_err()
+            {
+                stopped.set(true);
+                return;
+            }
+        }
         let hash = if let Some(norm) = &mut normalizer {
             let start = Instant::now();
             let floats = std::hint::black_box(norm.apply(data));
@@ -337,6 +354,7 @@ fn main() -> Result<()> {
     };
     #[cfg(not(feature = "coreml"))]
     let (forward_seconds, seconds) = (0., start.elapsed().as_secs_f64());
+    ensure!(!stopped.get(), "stream terminated before completion");
     ensure!(!pts.is_empty(), "no frames");
     println!(
         "{}",

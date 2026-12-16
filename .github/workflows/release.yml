@@ -65,7 +65,10 @@ jobs:
       - name: Build package
         env:
           VERSION: ${{ needs.version.outputs.value }}
-        run: just package-macos
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          just package-macos
+          lipo build/bin/RallyCut.app/Contents/Helpers/rallycut-engine -verify_arch arm64 x86_64
       - name: Verify both production slices, signature and public payload
         run: |
           set -euo pipefail

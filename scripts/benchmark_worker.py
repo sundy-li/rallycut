@@ -62,12 +62,15 @@ def verify_library():
 
 
 def main():
+    global BIN
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--engine', type=Path, default=BIN, help='test the packaged engine instead of the development build')
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument('--video', type=Path)
     source.add_argument('--verify-library', action='store_true')
     p.add_argument('--fraction', choices=['1/10','1/5','1'],default='1/10')
     args = p.parse_args()
+    BIN = args.engine.resolve(strict=True)
     if args.verify_library:
         return verify_library()
     video = args.video.resolve(strict=True)

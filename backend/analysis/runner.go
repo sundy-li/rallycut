@@ -82,8 +82,8 @@ func BackendIdentity(dataDir string) string {
 	for _, key := range []string{"RALLYCUT_RUNTIME", "RALLYCUT_COREML_MODEL", "RALLYCUT_ONNX_MODEL", "RALLYCUT_INFERENCE_DEVICE"} {
 		fmt.Fprintf(hash, "%s=%s\n", key, os.Getenv(key))
 	}
-	if engine := os.Getenv("RALLYCUT_NATIVE_ENGINE"); engine != "" {
-		fmt.Fprintf(hash, "rust-stream-v1:%q\n", engine)
+	if engine := nativeEngine(dataDir); engine != "" {
+		fmt.Fprintf(hash, "rust-stream-v2:%q:%q\n", engine, os.Getenv("RALLYCUT_DECODER"))
 		if data, err := os.ReadFile(engine); err == nil {
 			fmt.Fprintf(hash, "binary:%x\n", sha256.Sum256(data))
 		}
@@ -168,8 +168,11 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 	}
 	data, _ := json.Marshal(req)
 	cmd := childproc.CommandContext(ctx, python, "-u", worker)
-	configureWorker(cmd)
-	cmd.Env = PythonEnv()
+	env, native := workerEnvironment(v, model)
+	if native {
+		configureWorker(cmd)
+	}
+	cmd.Env = env
 	cmd.Stdin = bytes.NewReader(append(data, '\n'))
 	var stderr cappedBuffer
 	cmd.Stderr = &stderr

@@ -23,7 +23,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  native:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cross-compile the Rust decoder and portable model stream
+        run: |
+          brew install mingw-w64
+          rustup target add x86_64-pc-windows-gnu
+          bash scripts/build-native.sh x86_64-pc-windows-gnu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-native-engine
+          path: build/native/x86_64-pc-windows-gnu/engine/
+          if-no-files-found: error
   package:
+    needs: native
     name: Windows x64 environment and installer
     runs-on: windows-latest
     timeout-minutes: 40
@@ -50,6 +65,10 @@ jobs:
         run: go test ./backend/setup ./backend/media ./backend/childproc ./backend/runtimeenv ./backend/export
       - name: Test maintained installer contract
         run: python -m unittest discover -s tests/packaging -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-native-engine
+          path: build/native/x86_64-pc-windows-gnu/engine
       - name: Build our relocatable CPU runtime, dependency lock and file hashes
         shell: pwsh
         run: |
@@ -59,6 +78,7 @@ jobs:
         shell: pwsh
         env:
           RALLYCUT_BUNDLE_E2E: '1'
+          RALLYCUT_REQUIRE_NATIVE: '1'
         run: |
           $env:RALLYCUT_BUNDLE_PATH = (Resolve-Path 'build/runtime-output/RallyCut-runtime-windows-amd64.zip').Path
           go test -v ./backend/setup -run '^TestPrebuiltBundleInstallation$' -count=1 -timeout 18m 2>&1 | Tee-Object -FilePath windows-environment-test.log

@@ -19,6 +19,7 @@ verify_production() {
   fi
 }
 verify_production "$source_app"
+bash scripts/install-native-macos.sh "$source_app"
 
 mkdir -p build/release
 stage="$(mktemp -d "$PWD/build/release/.rallycut-XXXXXX")"

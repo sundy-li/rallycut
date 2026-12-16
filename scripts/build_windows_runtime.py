@@ -53,6 +53,13 @@ def main():
     if STAGE.exists():shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
     (STAGE/'bin').mkdir();(STAGE/'notices').mkdir()
+    engine = STAGE/'engine'
+    shutil.copytree(ROOT/'build/native/x86_64-pc-windows-gnu/engine',engine)
+    if not (engine/'ffmpeg-8.0.1.tar.xz').is_file():
+        raise RuntimeError('Missing corresponding FFmpeg source')
+    exe = engine/'rallycut-engine.exe'
+    if not x64(exe):raise RuntimeError('Expected x64 Rust engine')
+    run([exe,ROOT/'site/public/media/rallycut-demo.mp4','1','bgr','2','1'])
     catalog=json.loads((ROOT/'backend/setup/artifacts.json').read_text())
     target=catalog['platforms']['windows/amd64']
     with tempfile.TemporaryDirectory(prefix='rallycut-builder-') as tmp:

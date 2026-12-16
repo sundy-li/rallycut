@@ -1,5 +1,6 @@
 # Build / dependencies
 build/bin/
+build/native/
 build/release/
 build/skills/
 build/coreml/

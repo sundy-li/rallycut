@@ -6,6 +6,30 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 26 桌面安装版默认 Rust（基线 `315f0d5`）
+
+取代第 25 项的手动启用步骤。Go 只从本次安装的 macOS `Contents/Helpers/rallycut-engine` 或 Windows 受管 runtime `engine/rallycut-engine.exe` 查找，不搜索 PATH。默认要求未旋转、固定宽高分别为 128/72 整数倍且不超过 8192、H.264/HEVC、扩展名 mp4/m4v/mov/mkv/avi/ts/m2ts。其他输入、没有安装引擎或显式 decoder 走兼容路径；不在推理异常时切换。`RALLYCUT_NATIVE_ENGINE` 未设置为自动，显式空字符串禁用，绝对路径强制使用本地构建。Apple Silicon 且包已验证时用原生 Core ML；Intel/Windows 或未转换时 Rust 发送有序 uint8 批次给已安装的模型适配器。双方均用正式 Python 几何、跟踪、音频与回合。不能删除这些代码、准备环境或独立 skill 的分析入口。
+
+M5 Max，使用实际通用包内的二进制，计时范围同 25。Python / 安装版 Rust / Rust / Python；原始秒数：demo 2.5413/2.0259/2.0572/2.4828；0041 全片 259.3876/119.6701/136.9960/295.7926。与本轮 Python 对照，不把第 25 项到本次的机器波动称为新增优化。
+
+|样本|Python → 安装版 Rust|节省|FPS|增量|
+|---|---|---|---|---|
+|demo|2.512 → 2.042 s|0.470 s (18.73%)|349.91 → 430.55|+80.64 (+23.04%)|
+|0041 全片|277.590 → 128.333 s|149.257 s (53.77%)|158.27 → 342.35|+184.08 (+116.30%)|
+
+包内引擎六片新鲜分析与 Python 基准的最终轨迹、回合、几何、事件和音频冲击数一致，244/3/11，F1 97.21% → 97.21%（0 pp）。解压通用 zip 后验证签名，在包目录用 Go 嵌入 worker 自动选中 Rust，验证预览、取消，并单测 portable CPU 路径。macOS x86_64 切片仅在 Apple Silicon 上转译解码；Windows x64 PE 和 DLL 已交叉编译，发布 workflow 要求在 Windows runner 再验证预制包真实 CPU 推理和安装器，本地未确认 Windows 安装。
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+just package-macos
+engine=build/release/RallyCut.app/Contents/Helpers/rallycut-engine
+.venv/bin/python scripts/benchmark_worker.py --engine "$engine" --video "$VIDEO" --fraction 1
+.venv/bin/python scripts/benchmark_worker.py --engine "$engine" --verify-library  # RALLYCUT_LABELS_DIR
+# macOS + mingw-w64：仅构建 Windows 引擎，不是 NSIS 安装器
+rustup target add x86_64-pc-windows-gnu
+bash scripts/build-native.sh x86_64-pc-windows-gnu
+```
+
 ### 25 桌面 worker 全任务（基线 `e547568`，开发者显式 opt-in）
 
 M5 Max。A 默认 Python Core ML 子进程，B Rust 双缓冲、切镜、逐批有序点 + Python 按需几何和共享跟踪/回合。`scripts/benchmark_worker.py --video "$VIDEO" --fraction 1`（亦支持 1/10 和 1/5）。ABBA，墙钟从 FFmpeg 提取音频到 worker 退出，含模型启动、实时预览、轨迹、回合和 JSONL 输出；不含 Go 项目、UI、缓存或导出。FPS = 分析帧 / 平均墙钟秒。

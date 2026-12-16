@@ -229,7 +229,7 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
     if native_engine:
         if (table_mode!='optional' or batch_size!=4 or not pipeline or decoder!='opencv' or
                 device!='auto' or precision!='fp32' or l0_recorder is not None or frame_callback is not None):
-            raise ValueError('Rust 试验引擎仅支持默认桌面分析配置')
+            raise ValueError('Rust 引擎仅支持默认桌面分析配置')
         from native_geometry import NativeRun
         run=NativeRun(native_engine,video_path,duration,progress)
         decoder='rust-ffmpeg'
@@ -286,7 +286,6 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
               '声音只作弱佐证，不新建、不延长、不评分分（邻场击球声会误触发）。',
               '球检测分数不是校准后的准确率；回合切分仍是需复核的轨迹/声音规则。',
               '官方权重独立再分发许可待确认，不随应用或 skill 打包。']
-    if native_engine:warnings.append('使用本地 Rust / Core ML 试验引擎。')
     warnings.extend(monitor.warnings)
     if not geometry_available:
         warnings.append('没有可信球桌几何：未判定触网/出界等几何死球，不用全画面矩形冒充球桌。')
