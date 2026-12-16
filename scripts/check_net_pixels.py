@@ -40,7 +40,7 @@ def check(proc, path):
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise ValueError('cannot open local video')
-    count = matches = positives = 0
+    count = matches = positives = tables = same = 0
     try:
         for _ in range(360):
             ok, frame = cap.read()
@@ -50,6 +50,17 @@ def check(proc, path):
                 continue
             frame = cv2.resize(frame, (960, 540), interpolation=cv2.INTER_AREA)
             items = candidates(frame)
+            proc.stdin.write(b'table\n')
+            proc.stdin.write(frame.tobytes())
+            proc.stdin.flush()
+            native = json.loads(proc.stdout.readline())
+            tables += 1
+            def locations(rows):
+                return [(r['method'], tuple(r['bounds'])) for r in rows]
+            if locations(native) != locations(items):
+                print('sample', tables, 'reference', locations(items), 'native', locations(native))
+            else:
+                same += 1
             if not items or items[0]['method'] != 'side-color-rim':
                 continue
             bounds = items[0]['bounds']
@@ -63,7 +74,8 @@ def check(proc, path):
     finally:
         cap.release()
     print('side frames', count, 'positive', positives, 'matched', matches)
-    return count, matches
+    print('table locations', tables, 'matched', same)
+    return count + tables, matches + same
 
 
 if __name__ == '__main__':
@@ -72,4 +84,4 @@ if __name__ == '__main__':
         synthetic(proc)
         results = [check(proc, path) for path in sys.argv[1:]]
     if proc.returncode or (results and not sum(n for n, _ in results)) or any(n != m for n, m in results):
-        raise SystemExit('missing coverage or net mismatch')
+        raise SystemExit('missing coverage or geometry mismatch')

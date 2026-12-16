@@ -2,7 +2,7 @@
 use crate::rallies::rounded;
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Candidate {
     pub bounds: [f64; 4],
     pub score: f64,
@@ -20,7 +20,7 @@ pub struct Surface<'a> {
     pub method: &'a str,
     pub net: Option<[f64; 6]>,
 }
-fn iou(a: [f64; 4], b: [f64; 4]) -> f64 {
+pub(crate) fn iou(a: [f64; 4], b: [f64; 4]) -> f64 {
     let area = |r: [f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
     let overlap =
         (a[2].min(b[2]) - a[0].max(b[0])).max(0.) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.);
