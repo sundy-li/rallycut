@@ -68,6 +68,13 @@ JNIEXPORT jbyteArray JNICALL FN(result)(JNIEnv *e,jclass cls,jlong handle,jint o
     if (out) (*e)->SetByteArrayRegion(e,out,0,(jsize)len,(const jbyte*)data);
     return out;
 }
+JNIEXPORT jbyteArray JNICALL FN(editPlan)(JNIEnv *e,jclass cls,jbyteArray json){
+    Video v={.session=rc_session_new()};
+    if(!v.session) return NULL;
+    jbyteArray out=FN(result)(e,cls,(jlong)(intptr_t)&v,1,json);
+    rc_session_free(v.session);
+    return out;
+}
 JNIEXPORT void JNICALL FN(closeNative)(JNIEnv *e,jclass cls,jlong handle){
     Video *v=(Video*)(intptr_t)handle;
     if (v) {rc_session_free(v->session);rc_ort_close(v->model);free(v);}

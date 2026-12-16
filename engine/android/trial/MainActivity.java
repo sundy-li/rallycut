@@ -23,7 +23,40 @@ public final class MainActivity extends Activity {
     private volatile boolean cancelled;
     private volatile LocalVideo active;
     private File model;
-    private Button choose, cancel, download;
+    private Button choose, cancel, download, save;
+    private byte[] pendingPlan;
+    private static final int SAVE_PLAN=3;
+    private void updateSelection(){
+        int count=list.getCheckedItemCount();
+        save.setText("保存剪辑计划 JSON  ·  已选 "+count+" / "+list.getCount());
+        save.setEnabled(count>0);
+    }
+    private void planDialog(JSONArray rallies,double duration){
+        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
+        EditText[] values={new EditText(this),new EditText(this)};
+        String[] names={"发球前保留（秒）","结束后保留（秒）"};
+        for(int i=0;i<2;i++){
+            text(fields,names[i],14,MINT);
+            values[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            values[i].setText("0.5");fields.addView(values[i]);
+        }
+        new AlertDialog.Builder(this).setTitle("保存剪辑计划").setMessage("保存原片时间段，不生成视频。每项可填 0 至 60 秒。")
+            .setView(fields).setNegativeButton("取消",null).setPositiveButton("选择保存位置",(dialog,which)->{
+                try {
+                    double pre=Double.parseDouble(values[0].getText().toString());
+                    double post=Double.parseDouble(values[1].getText().toString());
+                    if(!(pre>=0&&pre<=60&&post>=0&&post<=60))throw new NumberFormatException();
+                    for(int i=0;i<rallies.length();i++)rallies.getJSONObject(i).put("selected",list.isItemChecked(i));
+                    JSONObject request=new JSONObject().put("duration",duration).put("pre_roll",pre).put("post_roll",post).put("rallies",rallies);
+                    byte[] segments=LocalVideo.plan(request.toString().getBytes(StandardCharsets.UTF_8));
+                    request.put("segments",new JSONArray(new String(segments,StandardCharsets.UTF_8)));
+                    pendingPlan=request.toString(2).getBytes(StandardCharsets.UTF_8);
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE,"RallyCut-plan.json"),SAVE_PLAN);
+                } catch(NumberFormatException e){status.setText("请填写 0 至 60 秒之间的数字");}
+                catch(Exception e){pendingPlan=null;status.setText("无法生成计划："+e.getMessage());}
+            }).show();
+    }
     private boolean ready;
     private String runtime(){return getApplicationInfo().nativeLibraryDir+"/libonnxruntime.so";}
     private ProgressBar progress;
@@ -101,6 +134,7 @@ public final class MainActivity extends Activity {
         choose=button(root,"",0xffb5d5ca);cancel=button(root,"取消",0xffffbc96);
         choose.setOnClickListener(v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ready?"video/*":"*/*"),ready?VIDEO:MODEL);});
         cancel.setOnClickListener(v->{cancelled=true;LocalVideo session=active;if(session!=null)session.cancel();status.setText("正在取消…");});
+        save=button(root,"",MINT);save.setVisibility(View.GONE);
         summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(true);cancel.setVisibility(View.GONE);
         jobs.execute(()->{
             try {
@@ -166,7 +200,24 @@ public final class MainActivity extends Activity {
         }finally{if(url==null)part.delete();}
     }
     @Override protected void onActivityResult(int request,int result,Intent intent){
-        super.onActivityResult(request,result,intent);if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
+        super.onActivityResult(request,result,intent);
+        if(request==SAVE_PLAN){
+            byte[] bytes=pendingPlan;pendingPlan=null;
+            if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
+            if(bytes==null){status.setText("请重新选择回合生成计划");return;}
+            Uri target=intent.getData();save.setEnabled(false);choose.setEnabled(false);
+            jobs.execute(()->{
+                try {
+                    try(OutputStream out=getContentResolver().openOutputStream(target,"wt")){
+                        if(out==null)throw new IOException("无法写入");out.write(bytes);
+                    }
+                    runOnUiThread(()->status.setText("剪辑计划已保存 · JSON"));
+                }catch(Exception e){runOnUiThread(()->status.setText("保存失败："+e.getMessage()));}
+                finally{runOnUiThread(()->{choose.setEnabled(true);updateSelection();});}
+            });return;
+        }
+        if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
+        save.setVisibility(View.GONE);save.setOnClickListener(null);list.clearChoices();list.setChoiceMode(ListView.CHOICE_MODE_NONE);list.setOnItemLongClickListener(null);
         Uri uri=intent.getData();cancelled=false;busy(true);stopAt=-1;player.removeCallbacks(stopClip);player.stopPlayback();player.setVisibility(View.GONE);
         list.setOnItemClickListener(null);list.setAdapter(null);summary.setText("");progress.setProgress(0);status.setText(request==MODEL?"正在校验模型…":"正在准备模型和音频…");
         jobs.execute(()->{
@@ -175,7 +226,9 @@ public final class MainActivity extends Activity {
                 try(ParcelFileDescriptor file=getContentResolver().openFileDescriptor(uri,"r");
                     LocalVideo session=new LocalVideo(runtime(),model.getAbsolutePath())){
                     active=session;if(cancelled)throw new InterruptedException();
+                    long[] durationUs={0};
                     byte[] data=session.analyze(file.getFileDescriptor(),(pts,duration)->{
+                        durationUs[0]=duration;
                         byte[] snapshot=session.preview();
                         if(snapshot!=null)preview(snapshot);
                         runOnUiThread(()->{
@@ -185,10 +238,17 @@ public final class MainActivity extends Activity {
                     for(int i=0;i<starts.length;i++){JSONObject r=rallies.getJSONObject(i);double a=r.getDouble("start"),b=r.getDouble("end");starts[i]=(int)(1000*a);ends[i]=(int)(1000*b);labels.add(String.format(Locale.ROOT,"%02d     %s — %s       %.1f 秒",i+1,clock(a),clock(b),b-a));}
                     runOnUiThread(()->{
                         if(isDestroyed()||cancelled)return;progress.setProgress(1000);status.setText("分析完成  ·  "+doc.optInt("sampled_frames")+" 帧  ·  "+(doc.has("audio_impacts")?"音频辅助":"仅视觉"));
-                        summary.setText(labels.isEmpty()?"没有识别到回合":"识别到 "+labels.size()+" 个回合，点选回看");
+                        summary.setText(labels.isEmpty()?"没有识别到回合":"点击勾选或取消，长按回看");
                         player.setVisibility(View.VISIBLE);player.setVideoURI(uri);player.setOnPreparedListener(mp->player.seekTo(1));
-                        list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels));
-                        list.setOnItemClickListener((p,v,i,id)->{player.removeCallbacks(stopClip);stopAt=ends[i];player.seekTo(starts[i]);player.start();player.post(stopClip);});
+                        list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+                        list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_multiple_choice,labels));
+                        for(int i=0;i<labels.size();i++)list.setItemChecked(i,true);
+                        list.setOnItemClickListener((p,v,i,id)->updateSelection());
+                        list.setOnItemLongClickListener((p,v,i,id)->{player.removeCallbacks(stopClip);stopAt=ends[i];player.seekTo(starts[i]);player.start();player.postDelayed(stopClip,150);return true;});
+                        if(!labels.isEmpty()){
+                            save.setVisibility(View.VISIBLE);updateSelection();
+                            save.setOnClickListener(v->planDialog(rallies,durationUs[0]/1e6));
+                        }
                     });
                 }
             }catch(Exception|LinkageError e){runOnUiThread(()->status.setText("处理失败："+e.getMessage()));}

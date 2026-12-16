@@ -61,7 +61,11 @@ public final class Smoke {
                 System.out.println("previews=" + reports[1]);
                 if (frames < 3 || reports[0] < 2 || reports[1] == 0) throw new AssertionError(result.toString());
                 String request = "{\"duration\":5,\"rallies\":[{\"selected\":true,\"id\":\"a\",\"start\":1,\"end\":3}]}";
-                byte[] plan = engine.plan(request.getBytes(StandardCharsets.UTF_8));
+                try {
+                    LocalVideo.plan(request.replace("true", "false").getBytes(StandardCharsets.UTF_8));
+                    throw new AssertionError("empty selection accepted");
+                } catch (java.io.IOException expected) { /* no selected rallies */ }
+                byte[] plan = LocalVideo.plan(request.getBytes(StandardCharsets.UTF_8));
                 if (new JSONArray(new String(plan, StandardCharsets.UTF_8)).length()!=1) throw new AssertionError();
                 System.out.println("analysis and plan passed: frames="+frames+", progress="+reports[0]+", detections="+result.getInt("detection_frames"));
             }

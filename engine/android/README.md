@@ -14,7 +14,7 @@ LocalVideo(runtime.absolutePath, model.absolutePath).use { engine ->
     // plan 的 duration 为秒，rallies 使用所选回合。
     val request = JSONObject().put("duration", durationSeconds)
         .put("rallies", analysis.getJSONArray("rallies"))
-    val segments = engine.plan(request.toString().toByteArray())
+    val segments = LocalVideo.plan(request.toString().toByteArray())
 }
 ```
 

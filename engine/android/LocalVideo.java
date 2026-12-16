@@ -142,9 +142,9 @@ public final class LocalVideo implements AutoCloseable {
         nextPreview = end + Math.max(500L, (end-now)*30L);
         return snapshot;
     }
-    public synchronized byte[] plan(byte[] json) throws IOException {
-        if (handle == 0) throw new IllegalStateException("Session closed");
-        byte[] data=result(handle,1,json);
+    private static native byte[] editPlan(byte[] json);
+    public static byte[] plan(byte[] json) throws IOException {
+        byte[] data=editPlan(json);
         if(data==null)throw new IOException("Invalid edit plan");
         return data;
     }
