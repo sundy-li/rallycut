@@ -6,6 +6,10 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 33 空几何消融（基线 `939133e`，不采用为默认）
+
+`scripts/check_native_rallies.py` 保留参考几何时六片逐字段匹配；加 `--without-geometry` 保留相同原始点、切镜、音频，仅清空几何，TP/FP/FN 244/3/11 → 231/11/24，F1 97.21116% → 92.95775%（−4.25341 个百分点），低于 97.21% 时退出非零。只做 L0 回放，不计新鲜推理时间或 FPS。球检测仍不应依赖球桌，但不能直接删掉提供可选几何的实现。
+
 ### 32 Go 直连 Rust（基线 `d30d3e2`）
 
 Apple Silicon 显式 `RALLYCUT_RUNTIME=rust-local`，`RALLYCUT_NATIVE_ENGINE` 指向绝对路径，需已有 `BlurBall.mlpackage` 和校验记录。`RALLYCUT_NATIVE_E2E=1 go test -race ./backend/analysis -run TestNativeEmbeddedWorker -count=1` 使用不存在的 Python 路径和空 worker，通过本地前向、demo 预览、轨迹、两次切镜及取消。测试总计 2.75 s，含自检和第二次取消，不是推理耗时，不换算 FPS 或收益。仅实验采用：桌面几何关闭，没有该路径的六片等价证据，不替换默认安装流程。
