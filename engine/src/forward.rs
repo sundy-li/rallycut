@@ -12,11 +12,12 @@ use std::{
     time::Instant,
 };
 
-type Job = (Normalizer, usize);
+type Job = (Normalizer, usize, Option<(u32, u32)>);
 #[derive(Default)]
 pub struct Stats {
     pub seconds: f64,
     pub hashes: Vec<String>,
+    pub points: Vec<Vec<[f64; 3]>>,
     pub count: usize,
     pub ended: Option<Instant>,
 }
@@ -45,13 +46,19 @@ impl Forward {
                 let mut output = vec![0.; 4 * OUTPUT];
                 let mut stats = Stats::default();
                 ready.send(())?;
-                for (mut slot, n) in jobs {
+                let mut peaks = crate::peaks::Peaks::default();
+                for (mut slot, n, size) in jobs {
                     let start = Instant::now();
                     model.predict(slot.storage(), n, &mut output)?;
                     stats.seconds += start.elapsed().as_secs_f64();
                     stats.count += 1;
+                    let valid = &output[..n * OUTPUT];
+                    if let Some((w, h)) = size {
+                        for map in valid.chunks_exact(OUTPUT / 3) {
+                            stats.points.push(peaks.run(map, w.into(), h.into()));
+                        }
+                    }
                     if audit {
-                        let valid = &output[..n * OUTPUT];
                         ensure!(valid.iter().all(|v| v.is_finite()), "non-finite heatmap");
                         stats
                             .hashes
@@ -80,7 +87,7 @@ impl Forward {
     }
     // The producer owns one Normalizer. Swap it with a free buffer and send
     // the filled one. In serial mode wait for completion before returning.
-    pub fn submit(&mut self, slot: &mut Normalizer, n: usize) {
+    pub fn submit(&mut self, slot: &mut Normalizer, n: usize, size: Option<(u32, u32)>) {
         if self.failed {
             return;
         }
@@ -89,7 +96,7 @@ impl Forward {
             return;
         };
         let full = std::mem::replace(slot, spare);
-        if self.jobs.as_ref().unwrap().send((full, n)).is_err() {
+        if self.jobs.as_ref().unwrap().send((full, n, size)).is_err() {
             self.failed = true;
             return;
         }

@@ -56,7 +56,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--video', type=Path, required=True)
     p.add_argument('--fraction', choices=['1/10','1/5','1'], default='1/10')
-    p.add_argument('--python-peak-cost', action='store_true',
+    group = p.add_mutually_exclusive_group()
+    group.add_argument('--points', action='store_true', help='compare Python detections, Rust heatmaps and Rust detections')
+    group.add_argument('--python-peak-cost', action='store_true',
                    help='compare Python pipeline with and without production postprocessing')
     args = p.parse_args()
     package = locate_artifact('coreml')
@@ -91,12 +93,13 @@ def main():
         print(json.dumps(dict(frames=frames, points=count, digest=digests[0], seconds=elapsed,
                               delta_seconds=b-a, cost_pct=100*(b/a-1), fps=[frames/a,frames/b])))
         return
-    modes = ['python','serial','parallel']
+    modes = ['python','parallel','points'] if args.points else ['python','serial','parallel']
     results = {m: [] for m in modes}
     for audit, order in [(True,modes), (False,modes), (False,modes[::-1])]:
         for mode in order:
             if mode == 'python':
-                seconds, times, ids, hashes = python_path(video,limit,cuts,audit)
+                points = [] if args.points else None
+                seconds, times, ids, hashes = python_path(video,limit,cuts,audit,points)
                 if audit:
                     baseline = hashes
             else:
@@ -104,6 +107,17 @@ def main():
                 r = json.loads(subprocess.check_output(cmd,input=json.dumps(cuts).encode()))
                 seconds, times, hashes = r['seconds'], r['pts'], r['hashes']
                 ids = [indices for indices, _ in r['batches']]
+                points = r['points'] if mode == 'points' else None
+            if points is not None:
+                if len(points) != frames:
+                    raise ValueError('lost detection frames')
+                if mode == 'python' and audit:
+                    reference_points = points
+                    print('ordered detections:', sum(map(len, points)), flush=True)
+                for i, (a, b) in enumerate(zip(reference_points, points, strict=True)):
+                    if a or b:
+                        np.testing.assert_allclose(a, b, atol=1e-12, rtol=0, equal_nan=False,
+                                                   err_msg=f'{mode}: sampled frame {i}')
             if ids != expected or max(abs(a-b) for a,b in zip(pts,times,strict=True)) > 1e-6:
                 raise ValueError(f'{mode}: frame coverage or timestamps changed')
             if audit:
@@ -116,7 +130,7 @@ def main():
     fps = {k:frames/t for k,t in wall.items()}
     changes = {a+'->'+b:dict(delta_seconds=wall[b]-wall[a], saved_pct=100*(1-wall[b]/wall[a]),
                            delta_fps=fps[b]-fps[a], gain_pct=100*(fps[b]/fps[a]-1))
-               for a,b in [('python','serial'),('serial','parallel'),('python','parallel')]}
+               for a,b in [(modes[0],modes[1]),(modes[1],modes[2]),(modes[0],modes[2])] if not args.points or b == 'points'}
     print(json.dumps(dict(frames=frames,batches=len(expected),cuts=len(cuts),seconds=wall,fps=fps,changes=changes)))
 
 

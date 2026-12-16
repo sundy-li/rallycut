@@ -12,6 +12,8 @@ mod batch;
 mod forward;
 #[cfg(feature = "coreml")]
 mod native;
+#[cfg(feature = "coreml")]
+mod peaks;
 mod pool;
 
 fn rgb_chw(bgr: &[u8], out: &mut [u8]) {
@@ -49,7 +51,7 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let inference = matches!(mode.as_str(), "serial" | "parallel");
+    let inference = matches!(mode.as_str(), "serial" | "parallel" | "points");
     ensure!(
         !inference || cfg!(feature = "coreml"),
         "requires --features coreml"
@@ -97,7 +99,8 @@ fn main() -> Result<()> {
     let mut decoder = context.decoder().video()?;
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
-        "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial" => (w, h),
+        "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
+        | "points" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -154,7 +157,7 @@ fn main() -> Result<()> {
             });
             #[cfg(feature = "coreml")]
             if let Some(f) = &mut forward {
-                f.submit(norm, ids.len() / 3);
+                f.submit(norm, ids.len() / 3, (mode == "points").then_some((w, h)));
                 stopped.set(f.failed);
             }
             hash
@@ -258,6 +261,10 @@ fn main() -> Result<()> {
         batch_seconds += start.elapsed().as_secs_f64();
     }
     #[cfg(feature = "coreml")]
+    let mut points = vec![];
+    #[cfg(not(feature = "coreml"))]
+    let points = Vec::<Vec<[f64; 3]>>::new();
+    #[cfg(feature = "coreml")]
     let (forward_seconds, seconds) = if let Some(f) = &mut forward {
         let stats = f.finish()?;
         ensure!(
@@ -265,6 +272,7 @@ fn main() -> Result<()> {
             "incomplete predictions"
         );
         hashes = stats.hashes;
+        points = stats.points;
         (
             stats.seconds,
             stats
@@ -281,7 +289,7 @@ fn main() -> Result<()> {
     ensure!(!pts.is_empty(), "no frames");
     println!(
         "{}",
-        json!({"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
+        json!({"points":points,"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
         "batches":batches,"batch_seconds":batch_seconds-normalize_seconds,"normalize_seconds":normalize_seconds,"workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())
