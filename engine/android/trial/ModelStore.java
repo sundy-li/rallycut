@@ -9,9 +9,25 @@ final class ModelStore {
     static final int SIZE = 5318183;
     interface Listener { void update(int bytes) throws InterruptedException; }
     interface Connect { HttpURLConnection open(URL url) throws IOException; }
+    interface Verify { boolean matches(File file); }
     private final Connect connect;
-    ModelStore() { this(url -> (HttpURLConnection)url.openConnection()); }
-    ModelStore(Connect connect) { this.connect = connect; }
+    private final Verify verify;
+    ModelStore() {
+        this(url -> (HttpURLConnection)url.openConnection(),
+             file -> LocalVideo.verifyModel(null,file.getAbsolutePath())==0);
+    }
+    ModelStore(Connect connect, Verify verify) { this.connect = connect; this.verify = verify; }
+
+    // Only mirror public, immutable Hub paths. Never forward custom URLs, query
+    // strings, credentials or signed redirect targets to a third party.
+    static URL[] sources(URL source, boolean mirror) throws IOException {
+        URL url=checked(source.toExternalForm());
+        if(!mirror)return new URL[]{url};
+        if(!url.getAuthority().equalsIgnoreCase("huggingface.co") || url.getQuery()!=null || url.getRef()!=null
+                || !url.getPath().matches("/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*/resolve/[0-9a-fA-F]{40}/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*[.]onnx"))
+            throw new IOException("镜像仅适用于公开的 Hugging Face 固定提交直链（40 位提交 ID，无查询参数）");
+        return new URL[]{checked("https://hf-mirror.com"+url.getPath()),url};
+    }
 
     static URL checked(String input) throws IOException {
         URL u = new URL(input);
@@ -32,11 +48,12 @@ final class ModelStore {
             out.getFD().sync();
         }
     }
-    void download(URL source, File part, Listener listener) throws Exception {
+    void download(URL source, boolean mirror, File part, Listener listener) throws Exception {
+        URL[] routes=sources(source,mirror);
         for (int attempt=0;attempt<3;attempt++) {
             if (part.length()>=SIZE && !part.delete()) throw new IOException("无法清理临时文件");
             int offset=(int)part.length(); listener.update(offset);
-            URL url=checked(source.toExternalForm());
+            URL url=routes[Math.min(attempt,routes.length-1)];
             try {
                 for(int hop=0;hop<6;hop++) {
                     HttpURLConnection c=connect.open(url);
@@ -59,6 +76,10 @@ final class ModelStore {
                         long length=c.getContentLengthLong();
                         if(length>=0 && length!=SIZE-offset)throw new IOException("长度不符");
                         try(InputStream in=c.getInputStream()){copy(in,part,offset,listener);}
+                        if(!verify.matches(part)){
+                            part.delete();
+                            throw new IOException("模型摘要不匹配");
+                        }
                         return;
                     } finally {c.disconnect();}
                 }

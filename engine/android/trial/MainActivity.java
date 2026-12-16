@@ -96,7 +96,7 @@ public final class MainActivity extends Activity {
         player.setOnErrorListener((mp,a,b)->{status.setText("此视频无法回放，请尝试 H.264 MP4");return true;});
         status=text(root,"正在检查本机模型…",16,0xfff3f7f6);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);root.addView(progress,-1,dp(22));
-        download=button(root,"从 HTTPS 链接下载模型",MINT);
+        download=button(root,ModelSource.URL.isEmpty()?"从 HTTPS 链接下载模型":"下载模型 · 5.1 MiB",MINT);
         download.setOnClickListener(v->promptDownload());
         choose=button(root,"",0xffb5d5ca);cancel=button(root,"取消",0xffffbc96);
         choose.setOnClickListener(v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ready?"video/*":"*/*"),ready?VIDEO:MODEL);});
@@ -116,23 +116,31 @@ public final class MainActivity extends Activity {
     }
     private void promptDownload(){
         EditText input=new EditText(this);input.setSingleLine();input.setHint("https://…/BlurBall.onnx");
-        new AlertDialog.Builder(this).setTitle("下载模型 · 5.1 MiB").setMessage("仅本次连接你提供的地址及其 HTTPS 重定向。视频不会上传。")
-            .setView(input).setNegativeButton("取消",null).setPositiveButton("开始下载",(d,i)->{
+        input.setText(ModelSource.URL);
+        CheckBox mirror=new CheckBox(this);
+        mirror.setText("公开模型优先使用 hf-mirror.com，失败后回到 Hugging Face");
+        mirror.setChecked(!ModelSource.URL.isEmpty());
+        LinearLayout options=new LinearLayout(this);options.setOrientation(LinearLayout.VERTICAL);
+        options.addView(input);options.addView(mirror);
+        new AlertDialog.Builder(this).setTitle("下载模型 · 5.1 MiB").setMessage("镜像会收到模型路径，仅用于公开的固定版本链接。自定义地址请取消勾选。视频不会上传。")
+            .setView(options).setNegativeButton("取消",null).setPositiveButton("开始下载",(d,i)->{
                 try{java.net.URL url=ModelStore.checked(input.getText().toString().trim());
+                    boolean useMirror=mirror.isChecked();
+                    ModelStore.sources(url,useMirror);
                     cancelled=false;busy(true);progress.setProgress(0);jobs.execute(()->{
-                        try{install(null,url);}catch(Exception e){runOnUiThread(()->status.setText(cancelled?"已取消，可重新输入链接续传":"下载未完成："+e.getMessage()));}
+                        try{install(null,url,useMirror);}catch(Exception e){runOnUiThread(()->status.setText(cancelled?"已取消，可重新输入链接续传":"下载未完成："+e.getMessage()));}
                         finally{runOnUiThread(()->busy(false));}
                     });
-                }catch(IOException e){status.setText("请输入有效的 HTTPS 模型直链");}
+                }catch(IOException e){status.setText(mirror.isChecked()?"请使用带 40 位提交 ID 的公开 Hugging Face 直链，或关闭镜像":"请输入有效的 HTTPS 模型直链");}
             }).show();
     }
-    private void install(Uri uri,java.net.URL url)throws Exception{
+    private void install(Uri uri,java.net.URL url,boolean mirror)throws Exception{
         synchronized(ModelStore.class){
             if(cancelled)throw new InterruptedException();
-            installExclusive(uri,url);
+            installExclusive(uri,url,mirror);
         }
     }
-    private void installExclusive(Uri uri,java.net.URL url)throws Exception{
+    private void installExclusive(Uri uri,java.net.URL url,boolean mirror)throws Exception{
         File part=new File(getFilesDir(),url==null?"import.part":"onnx-ed84f906.part");
         ModelStore.Listener listener=bytes->{
             if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException();
@@ -140,7 +148,7 @@ public final class MainActivity extends Activity {
                 status.setText(bytes==ModelStore.SIZE?"正在校验模型并测试推理…":(url==null?"导入":"下载")+"  "+bytes/1024+" / "+ModelStore.SIZE/1024+" KiB");});
         };
         try{
-            if(url!=null)new ModelStore().download(url,part,listener);
+            if(url!=null)new ModelStore().download(url,mirror,part,listener);
             else try(InputStream in=getContentResolver().openInputStream(uri)){ModelStore.copy(in,part,0,listener);}
             ModelStore.publish(part,model,runtime(),listener);
             runOnUiThread(()->{ready=true;progress.setProgress(1000);status.setText("模型已就绪。请选择横屏 720p 或 1080p 短片。");});
@@ -152,7 +160,7 @@ public final class MainActivity extends Activity {
         list.setOnItemClickListener(null);list.setAdapter(null);summary.setText("");progress.setProgress(0);status.setText(request==MODEL?"正在校验模型…":"正在准备模型和音频…");
         jobs.execute(()->{
             try{
-                if(request==MODEL){install(uri,null);return;}
+                if(request==MODEL){install(uri,null,false);return;}
                 try(ParcelFileDescriptor file=getContentResolver().openFileDescriptor(uri,"r");
                     LocalVideo session=new LocalVideo(runtime(),model.getAbsolutePath())){
                     active=session;if(cancelled)throw new InterruptedException();

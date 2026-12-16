@@ -26,6 +26,8 @@ LocalVideo(runtime.absolutePath, model.absolutePath).use { engine ->
 
 AAR 不请求网络权限。0.3.0 试用 APK 单独声明 INTERNET，只在用户确认下载后请求其提供的 HTTPS 直链及 HTTPS 重定向。未配置默认 ONNX 下载源，不使用原始 PyTorch 权重链接。仅支持配套模型，下载与导入均调用 `LocalVideo.verifyModel` 做固定哈希及前向自检。取消后可重新输入链接续传；不要将私有链接提交到仓库。已有模型启动时本地检查，无联网请求。
 
+0.4.0 增加可选 `hf-mirror.com` 镜像。仅为已获授权的公开 ONNX 仓库设置构建变量 `RALLYCUT_HF_REPO=owner/repo` 和 `RALLYCUT_HF_REVISION`（完整 40 位提交 ID），根目录文件名 `BlurBall.onnx`，再运行 `bash scripts/build-android-trial.sh`。未配置时不预填地址。勾选镜像后先请求同路径的镜像，传输或哈希失败则回到 `huggingface.co`。私有仓库不要勾选；带查询参数的地址、其他主机及 `main` 不可用于镜像。不会自动上传或创建仓库。
+
 ## 模拟器测试
 
 使用独立的本机 ARM64 模拟器。以下命令从构建好的 AAR 提取 JNI 和类，使用 D8 与 `app_process` 运行，测试后清理模拟器临时目录。不安装应用、不使用用户视频。

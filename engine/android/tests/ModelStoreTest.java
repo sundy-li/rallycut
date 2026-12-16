@@ -24,13 +24,26 @@ public class ModelStoreTest {
                 if(!"bytes=1234-".equals(getRequestProperty("Range")))throw new AssertionError();
                 return new ByteArrayInputStream(bytes,1234,bytes.length-1234);
             }
-        });
+        }, file -> true);
         try {
-            store.download(url,part,n->{});
+            store.download(url,false,part,n->{});
             if(calls[0]!=2 || !Arrays.equals(bytes,Files.readAllBytes(part.toPath())))throw new AssertionError();
             try {ModelStore.checked("http://example.invalid/");throw new AssertionError();}catch(IOException expected){}
-            try {store.download(url,part,n->{throw new InterruptedException();});throw new AssertionError();}catch(InterruptedException expected){}
-            System.out.println("resume, HTTPS, cancellation passed");
+            try {store.download(url,false,part,n->{throw new InterruptedException();});throw new AssertionError();}catch(InterruptedException expected){}
+            String revision="a".repeat(40);
+            URL hub=ModelStore.checked("https://huggingface.co/test/fixture/resolve/"+revision+"/BlurBall.onnx");
+            for(String bad:new String[]{url.toString(),hub+"?token=example",hub.toString().replace(revision,"main"),hub.toString().replace(".co/",".co.invalid/")}){
+                try{ ModelStore.sources(new URL(bad),true);throw new AssertionError(); }catch(IOException expected){}
+            }
+            java.util.List<String> hosts=new java.util.ArrayList<>();
+            ModelStore fallback=new ModelStore(u -> new HttpURLConnection(u){
+                public void connect(){} public void disconnect(){} public boolean usingProxy(){return false;}
+                public int getResponseCode(){hosts.add(u.getHost());return 200;}
+                public InputStream getInputStream(){return new ByteArrayInputStream(bytes);}
+            },file -> hosts.size()==2);
+            fallback.download(hub,true,part,n->{});
+            if(!hosts.equals(Arrays.asList("hf-mirror.com","huggingface.co")))throw new AssertionError(hosts);
+            System.out.println("resume, HTTPS, cancellation, digest fallback and URL isolation passed");
         } finally {part.delete();}
     }
 }
