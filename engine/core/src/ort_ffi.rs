@@ -5,29 +5,23 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     ptr, slice,
 };
-const ONNX_BYTES: u64 = 5_318_183;
-const ONNX_SHA256: &str = "ed84f90682b981ecd21793fb7a0f3620e92e40f27e579e7c0206350386ce0fd5";
 
 /// # Safety
 /// Paths are live NUL-terminated UTF-8 strings. A null library requests hash only.
 #[no_mangle]
 pub unsafe extern "C" fn rc_ort_verify(library: *const c_char, model: *const c_char) -> i32 {
-    use sha2::{Digest, Sha256};
-    use std::io::Read;
     if model.is_null() {
         return -1;
     }
     catch_unwind(|| -> Option<i32> {
         let path = std::path::Path::new(CStr::from_ptr(model).to_str().ok()?);
-        let file = std::fs::File::open(path).ok()?;
-        if !path.is_absolute() || file.metadata().ok()?.len() != ONNX_BYTES {
+        if !path.is_absolute() {
             return None;
         }
-        let mut hash = Sha256::new();
-        let n = std::io::copy(&mut file.take(ONNX_BYTES + 1), &mut hash).ok()?;
-        if n != ONNX_BYTES || format!("{:x}", hash.finalize()) != ONNX_SHA256 {
-            return None;
-        }
+        crate::model_asset::Asset::pinned()
+            .ok()?
+            .verify(path)
+            .ok()?;
         if !library.is_null() {
             let lib = CStr::from_ptr(library).to_str().ok()?;
             let mut out = vec![f32::NAN; 3 * 288 * 512];

@@ -16,16 +16,24 @@ cp "$stage/sdk/jni/arm64-v8a/librallycut_jni.so" "$stage/lib/arm64-v8a/"
 cp "$out/libonnxruntime.so" "$stage/lib/arm64-v8a/"
 cp "$out/ort-LICENSE" "$out/ort-ThirdPartyNotices.txt" "$stage/assets/"
 cp build/appicon.png "$stage/res/drawable/icon.png"
+cargo run --manifest-path engine/Cargo.toml --locked --release -p rallycut-core --example stage_model -- "$PWD/models/derived/BlurBall.onnx" "$stage/assets/models"
+embedded=false
+if [[ -f "$stage/assets/models/BlurBall.onnx" ]]; then
+  embedded=true
+  grep -v 'android.permission.INTERNET' "$app/AndroidManifest.xml" > "$stage/AndroidManifest.xml"
+else
+  cp "$app/AndroidManifest.xml" "$stage/AndroidManifest.xml"
+fi
 cd "$stage"
 echo '999ecfdb5b5a13e4097487773b6d71ce8a075408a237daab072e8f5e817bd78e  lib/arm64-v8a/libonnxruntime.so' | shasum -a 256 -c -
 "$tools/aapt2" compile --dir res -o resources.zip
-"$tools/aapt2" link -I "$api" -A assets --manifest "$app/AndroidManifest.xml" -o app.apk resources.zip
+"$tools/aapt2" link -I "$api" -A assets --manifest AndroidManifest.xml -o app.apk resources.zip
 source_url=''
-if [[ -n ${RALLYCUT_HF_REPO:-} || -n ${RALLYCUT_HF_REVISION:-} ]]; then
+if [[ $embedded == false && ( -n ${RALLYCUT_HF_REPO:-} || -n ${RALLYCUT_HF_REVISION:-} ) ]]; then
   [[ ${RALLYCUT_HF_REPO:-} =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ && ${RALLYCUT_HF_REVISION:-} =~ ^[0-9a-fA-F]{40}$ ]] || { echo 'Expected public owner/repo and full 40-character revision' >&2; exit 2; }
   source_url="https://huggingface.co/$RALLYCUT_HF_REPO/resolve/$RALLYCUT_HF_REVISION/BlurBall.onnx"
 fi
-printf 'package org.rallycut.trial; final class ModelSource { static final String URL = "%s"; }\n' "$source_url" > ModelSource.java
+printf 'package org.rallycut.trial; final class ModelSource { static final String URL = "%s"; static final boolean EMBEDDED = %s; }\n' "$source_url" "$embedded" > ModelSource.java
 javac --release 17 -classpath "$api:sdk/classes.jar" -d classes ModelSource.java "$app/MainActivity.java" "$app/ModelStore.java"
 jar cf app.jar -C classes .
 "$tools/d8" --lib "$api" --min-api 24 --output . app.jar sdk/classes.jar

@@ -7,6 +7,7 @@ mod ffi;
 mod frames;
 pub mod geometry;
 mod lines;
+pub mod model_asset;
 mod motion;
 pub mod net;
 #[cfg(feature = "ort")]

@@ -1,0 +1,8 @@
+{
+  "source": "https://github.com/cogsys-tuebingen/blurball",
+  "version": "blurball-pretrained-v1-onnx",
+  "bytes": 5318183,
+  "sha256": "ed84f90682b981ecd21793fb7a0f3620e92e40f27e579e7c0206350386ce0fd5",
+  "bundling": "pending",
+  "license_reference": null
+}

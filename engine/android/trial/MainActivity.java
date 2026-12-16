@@ -103,12 +103,20 @@ public final class MainActivity extends Activity {
         cancel.setOnClickListener(v->{cancelled=true;LocalVideo session=active;if(session!=null)session.cancel();status.setText("正在取消…");});
         summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(true);cancel.setVisibility(View.GONE);
         jobs.execute(()->{
-            int code=model.isFile()?LocalVideo.verifyModel(runtime(),model.getAbsolutePath()):-1;
-            runOnUiThread(()->{ready=code==0;busy(false);status.setText(ready?"请选择横屏 720p 或 1080p 短片。":code==-2?"模型前向自检失败":"请选择配套的 BlurBall.onnx，或使用你有权访问的 HTTPS 直链。");});
+            try {
+                int code=model.isFile()?LocalVideo.verifyModel(runtime(),model.getAbsolutePath()):-1;
+                if(code==-1 && ModelSource.EMBEDDED){
+                    install(null,null,false);
+                    return;
+                }
+                runOnUiThread(()->{ready=code==0;status.setText(ready?"请选择横屏 720p 或 1080p 短片。":code==-2?"模型前向自检失败":"请选择配套的 BlurBall.onnx，或使用你有权访问的 HTTPS 直链。");});
+            } catch(Exception | LinkageError error) {
+                runOnUiThread(()->status.setText("模型准备失败，请检查剩余空间或重新导入模型。"));
+            } finally { runOnUiThread(()->busy(false)); }
         });
     }
     private void busy(boolean running){
-        download.setVisibility(!running&&!ready?View.VISIBLE:View.GONE);
+        download.setVisibility(!ModelSource.EMBEDDED&&!running&&!ready?View.VISIBLE:View.GONE);
         choose.setText(ready?"选择视频并分析":"导入本地模型");choose.setVisibility(running?View.GONE:View.VISIBLE);
         cancel.setVisibility(running?View.VISIBLE:View.GONE);
         if(running)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -149,7 +157,10 @@ public final class MainActivity extends Activity {
         };
         try{
             if(url!=null)new ModelStore().download(url,mirror,part,listener);
-            else try(InputStream in=getContentResolver().openInputStream(uri)){ModelStore.copy(in,part,0,listener);}
+            else try(InputStream in=uri==null?getAssets().open("models/BlurBall.onnx"):getContentResolver().openInputStream(uri)){
+                if(in==null)throw new IOException("无法读取模型文件");
+                ModelStore.copy(in,part,0,listener);
+            }
             ModelStore.publish(part,model,runtime(),listener);
             runOnUiThread(()->{ready=true;progress.setProgress(1000);status.setText("模型已就绪。请选择横屏 720p 或 1080p 短片。");});
         }finally{if(url==null)part.delete();}
