@@ -1,0 +1,34 @@
+# RallyCut Android Engine（arm64-v8a）
+
+`bash scripts/build-mobile.sh android` 从仓库根目录构建 `build/mobile/android/rallycut.aar`。使用 JDK 17+、Android SDK 35、NDK 27.3.13750724、Rust `aarch64-linux-android`。构建与设备分析不运行 Python、Go 或 Node。最低 API 24。
+
+将 AAR 放入应用 `libs/`，在 Gradle Kotlin DSL 中添加 `implementation(files("libs/rallycut.aar"))`。应用另行提供可信的 ARM64 ONNX Runtime（模拟器验证 1.22.0）和已验证的 BlurBall ONNX 文件。两者必须是实际存在的绝对路径，不能使用 APK 内的虚拟路径。若使用 Gradle 的 `jniLibs`，确保 `packaging.jniLibs.useLegacyPackaging = true` 使运行库解压至 `applicationInfo.nativeLibraryDir`。模型不随 AAR 分发，SDK 不联网。不得从任意外部 URI 加载动态库。
+
+```kotlin
+// 在后台执行；fd 由调用方持有，指向完整的可定位本地视频。
+LocalVideo(runtime.absolutePath, model.absolutePath).use { engine ->
+    val result = engine.analyze(fd) { ptsUs, durationUs ->
+        reportProgress(ptsUs, durationUs)
+    }
+    val analysis = JSONObject(result.toString(Charsets.UTF_8))
+    // plan 的 duration 为秒，rallies 使用所选回合。
+    val request = JSONObject().put("duration", durationSeconds)
+        .put("rallies", analysis.getJSONArray("rallies"))
+    val segments = engine.plan(request.toString().toByteArray())
+}
+```
+
+一次实例只分析一条视频。进度回调运行在分析线程，按视频时间约 250 ms 节流，不代表已经完成。其他线程调用 `cancel()` 可在当前帧处理后中断，抛出 `InterruptedException`，不返回部分结果。`close()` 释放资源；不要在回调内关闭。`plan` 只生成剪辑计划，不编码视频。
+
+当前支持无旋转、固定分辨率、宽为 128 倍数且高为 72 倍数的有限范围 BT.601/709 YUV420 视频。MediaCodec 由系统选取，未保证硬解；推理为 ORT CPU；Android 尚未接入音频提取。仅分析本地文件，不请求网络权限。
+
+## 模拟器测试
+
+使用独立的本机 ARM64 模拟器。以下命令从构建好的 AAR 提取 JNI 和类，使用 D8 与 `app_process` 运行，测试后清理模拟器临时目录。不安装应用、不使用用户视频。
+
+```sh
+ANDROID_SERIAL=emulator-5580 RALLYCUT_ANDROID_ORT=/absolute/libonnxruntime.so \
+  RALLYCUT_ONNX_MODEL=/absolute/BlurBall.onnx bash scripts/test-android.sh
+```
+
+测试依赖 SDK Build Tools 35.0.0、adb、FFmpeg，使用公开 demo 的前三秒。不是 Gradle 集成、硬解、真机性能或全量准确率验收。

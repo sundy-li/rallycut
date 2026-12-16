@@ -21,6 +21,12 @@ public final class LocalVideo implements AutoCloseable {
     private static native void closeNative(long handle);
     private long handle;
     private boolean used;
+    private volatile boolean cancelled;
+    public interface Progress { void onFrame(long ptsUs, long durationUs); }
+    public void cancel() { cancelled = true; }
+    private void checkCancelled() throws InterruptedException {
+        if (cancelled || Thread.currentThread().isInterrupted()) throw new InterruptedException("Analysis cancelled");
+    }
     private ByteBuffer bgra;
     public LocalVideo(String runtime, String model) throws IOException {
         handle = open(runtime.getBytes(StandardCharsets.UTF_8), model.getBytes(StandardCharsets.UTF_8));
@@ -48,9 +54,11 @@ public final class LocalVideo implements AutoCloseable {
         }
         if (frame(handle,seconds,w,h,bgra,4*w)<0) throw new IOException("Frame or model failure");
     }
-    public synchronized byte[] analyze(FileDescriptor source) throws IOException, InterruptedException {
+    public synchronized byte[] analyze(FileDescriptor source, Progress progress) throws IOException, InterruptedException {
         if (used || handle==0) throw new IllegalStateException();
         used=true;
+        checkCancelled();
+        long nextProgress = 0;
         MediaExtractor demux=new MediaExtractor(); MediaCodec codec=null;
         try {
             demux.setDataSource(source);
@@ -68,7 +76,7 @@ public final class LocalVideo implements AutoCloseable {
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
             boolean eos=false;long origin=Long.MIN_VALUE,last=0;int idle=0;
             while(true){
-                if(Thread.interrupted())throw new InterruptedException();
+                checkCancelled();
                 if(++idle>3000)throw new IOException("Decoder stalled");
                 if(!eos){int in=codec.dequeueInputBuffer(10000);if(in>=0){
                     int size=demux.readSampleData(codec.getInputBuffer(in),0);
@@ -88,17 +96,23 @@ public final class LocalVideo implements AutoCloseable {
                         int color=fmt.containsKey(MediaFormat.KEY_COLOR_STANDARD)?fmt.getInteger(MediaFormat.KEY_COLOR_STANDARD):MediaFormat.COLOR_STANDARD_BT709;
                         if(color!=MediaFormat.COLOR_STANDARD_BT709 && color!=MediaFormat.COLOR_STANDARD_BT601_NTSC && color!=MediaFormat.COLOR_STANDARD_BT601_PAL)throw new IOException("Unsupported color standard");
                         try(Image image=codec.getOutputImage(out)){push(image,last/1e6,color==MediaFormat.COLOR_STANDARD_BT709);}
+                        if (progress != null && last >= nextProgress) {
+                            progress.onFrame(last, duration);
+                            nextProgress = last + 250000;
+                        }
                     }
                 } finally {codec.releaseOutputBuffer(out,false);}
                 if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)break;
             }
             if(origin==Long.MIN_VALUE||last<duration-Math.max(1000000,duration/500))throw new IOException("Incomplete decode");
             byte[] data=result(handle,0,("{\"duration\":"+duration/1e6+"}").getBytes(StandardCharsets.UTF_8));
+            checkCancelled();
             if(data==null)throw new IOException("No analysis result");
             return data;
         } finally {if(codec!=null)codec.release();demux.release();bgra=null;}
     }
     public synchronized byte[] plan(byte[] json) throws IOException {
+        if (handle == 0) throw new IllegalStateException("Session closed");
         byte[] data=result(handle,1,json);
         if(data==null)throw new IOException("Invalid edit plan");
         return data;

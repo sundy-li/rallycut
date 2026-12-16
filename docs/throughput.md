@@ -6,6 +6,10 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 38 Android SDK AAR 与模拟器（基线 `7b3ccb5`）
+
+`bash scripts/build-mobile.sh android` 打包 ARM64 AAR，不含模型、ORT 或 Python。`scripts/test-android.sh` 在本机 Android 35 ARM64 模拟器从 AAR 提取类和 JNI，用 D8 + app_process 运行 MediaCodec → Rust → ORT CPU 1.22.0。公开 demo 前 3 秒转为 640×360，第一轮在首次进度取消，第二轮得到 87 分析帧、38 检测帧、12 次进度，独立计划请求返回一个片段。首次跑通，未做同口径速度 A/B，不报告 FPS 增益。不是手机实测、Gradle APK 验收或六片回归。接口及限制见 `engine/android/README.md`。
+
 ### 37 共享移动帧管线接入几何（基线 `5c88604`）
 
 `surface.rs` 为 Android/iOS 共用 BGRA 管线提供按 PTS 采样、连续两次偏移确认、同镜头平移及切镜清除。无证据继续全帧检测。Core 21 项及严格 Clippy 通过，包括合成桌面多帧确认、移动越界拒绝和切镜清空。未做六片移动端对照，不计速度或 F1 收益。

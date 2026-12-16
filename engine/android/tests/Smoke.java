@@ -1,0 +1,36 @@
+import org.rallycut.engine.LocalVideo;
+import java.io.FileInputStream;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class Smoke {
+    public static void main(String[] args) throws Exception {
+        String dir = args[0] + "/";
+        for (boolean cancel : new boolean[]{true, false}) {
+            try (LocalVideo engine = new LocalVideo(dir + "libonnxruntime.so", dir + "model.onnx");
+                 FileInputStream file = new FileInputStream(dir + "sample.mp4")) {
+                int[] reports = {0};
+                byte[] output;
+                try {
+                    output = engine.analyze(file.getFD(), (pts, duration) -> {
+                        reports[0]++;
+                        if (cancel) engine.cancel();
+                    });
+                    if (cancel) throw new AssertionError("cancel ignored");
+                } catch (InterruptedException interrupted) {
+                    if (!cancel || reports[0] != 1) throw interrupted;
+                    System.out.println("cancellation passed");
+                    continue;
+                }
+                JSONObject result = new JSONObject(new String(output, StandardCharsets.UTF_8));
+                int frames = result.getInt("sampled_frames");
+                if (frames < 3 || reports[0] < 2) throw new AssertionError(result.toString());
+                String request = "{\"duration\":5,\"rallies\":[{\"selected\":true,\"id\":\"a\",\"start\":1,\"end\":3}]}";
+                byte[] plan = engine.plan(request.getBytes(StandardCharsets.UTF_8));
+                if (new JSONArray(new String(plan, StandardCharsets.UTF_8)).length()!=1) throw new AssertionError();
+                System.out.println("analysis and plan passed: frames="+frames+", progress="+reports[0]+", detections="+result.getInt("detection_frames"));
+            }
+        }
+    }
+}
