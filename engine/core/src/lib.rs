@@ -5,6 +5,7 @@ pub mod batch;
 mod ffi;
 mod motion;
 pub mod peaks;
+pub mod play_area;
 pub mod tracking;
 pub mod transits;
 pub use motion::Monitor;

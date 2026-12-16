@@ -98,16 +98,17 @@ class TrackingStage:
             self.accepted.extend(t for t in done if accepted_neural_track(t))
         return candidates
 
-    def finish(self,state,cuts):
+    def finish(self,state,cuts,off_play=None):
         """Close with the detector's final shot state; returns (rallies, tracks)."""
         if state.shot_id!=self.current_shot:self.validity.rebind(timestamp=state.shot_start)
         self.cuts[:]=cuts
         self.table_bounds=normalized(state.bounds)
         self.net=list(self.net_region if self.net_region is not None and state.shot_id==0 and self.table_bounds else state.net)
         self.accepted.extend(t for t in self.active if accepted_neural_track(t));self.accepted.sort(key=lambda t:t.points[0][0])
-        from play_area import off_play_tracks
-        rallies=self.rallies()
-        return rallies,serialize_tracks(self.accepted,off_play_tracks(self.accepted))
+        if off_play is None:
+            from play_area import off_play_tracks
+            off_play=off_play_tracks(self.accepted)
+        return self.rallies(),serialize_tracks(self.accepted,set(off_play))
 
 
 class LiveRefresh:
@@ -290,7 +291,7 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
     if performance_callback:
         final_rate=rates.snapshot();final_rate['stage']='finalizing';performance_callback(final_rate)
         progress(.95,'画面分析完成，正在融合声音与轨迹')
-    rallies,tracks=stage.finish(monitor.state,monitor.cuts)
+    rallies,tracks=stage.finish(monitor.state,monitor.cuts,run.off_play if native_engine else None)
     if l0_recorder is not None:l0_recorder.finish(run,duration)
     accepted,validity,table_bounds,net=stage.accepted,stage.validity,stage.table_bounds,stage.net
     segments=monitor.segments(duration)

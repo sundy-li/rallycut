@@ -13,8 +13,10 @@ use std::{
 };
 
 type Frames = Vec<(usize, f64, usize)>;
-fn tracks(rows: Vec<rallycut_core::tracking::Track>) -> Vec<(u64, Vec<[f64; 4]>)> {
-    rows.into_iter().map(|tr| (tr.id, tr.points)).collect()
+fn tracks(rows: &[rallycut_core::tracking::Track]) -> Vec<(u64, &[[f64; 4]])> {
+    rows.iter()
+        .map(|tr| (tr.id, tr.points.as_slice()))
+        .collect()
 }
 type Job = (Normalizer, usize, Option<(u32, u32)>, Option<Frames>);
 #[derive(Default)]
@@ -53,6 +55,7 @@ impl Forward {
                 let mut peaks = crate::peaks::Peaks::default();
                 let mut tracker = rallycut_core::tracking::Tracker::default();
                 let mut streaming = false;
+                let mut accepted=Vec::new();
                 for (mut slot, n, size, frames) in jobs {
                     let start = Instant::now();
                     model.predict(slot.storage(), n, &mut output)?;
@@ -75,16 +78,18 @@ impl Forward {
                         let done: Vec<_> = frames
                             .iter()
                             .zip(&stats.points)
-                            .map(|(&(_, t, shot), row)| tracks(tracker.observe(t, shot, row)))
+                            .map(|(&(_, t, shot), row)| tracker.observe(t, shot, row))
                             .collect();
                         let frames: Vec<_> = frames.iter().map(|&(i, t, _)| (i, t)).collect();
+                        let wire:Vec<_>=done.iter().map(|rows|tracks(rows)).collect();
                         let mut out = std::io::stdout().lock();
                         writeln!(
                             out,
                             "{}",
-                            serde_json::json!({"frames":frames,"points":stats.points,"tracks":done})
+                            serde_json::json!({"frames":frames,"points":stats.points,"tracks":wire})
                         )?;
                         out.flush()?;
+                        accepted.extend(done.into_iter().flatten());
                         stats.points.clear();
                     }
                     if audit {
@@ -98,9 +103,12 @@ impl Forward {
                     }
                 }
                 if streaming {
+                    let start=accepted.len();
+                    accepted.extend(tracker.finish());
+                    let marked=rallycut_core::play_area::off_play_tracks(&accepted);
                     println!(
                         "{}",
-                        serde_json::json!({"tail_tracks":tracks(tracker.finish())})
+                        serde_json::json!({"tail_tracks":tracks(&accepted[start..]),"off_play":marked})
                     );
                 }
                 stats.ended = Some(Instant::now());

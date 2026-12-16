@@ -50,7 +50,7 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
                         on_record({'frame_index':i, 'shot':snapshots[pos], 't':t, 'tracks':tracks}, [tuple(p) for p in row])
                     continue
                 if isinstance(header, dict) and 'tail_tracks' in header:
-                    tail = header['tail_tracks']
+                    tail = header
                     continue
                 if isinstance(header, dict):
                     if child.wait(timeout=10):
@@ -94,7 +94,8 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
     if mode == 'stream':
         if tail is None:
             raise ValueError('missing native track closure')
-        header['tail_tracks'] = tail
+        header['tail_tracks'] = tail['tail_tracks']
+        header['off_play'] = tail['off_play']
     return header, shots, monitor
 
 
@@ -144,6 +145,7 @@ class NativeRun:
             if close:
                 close()
         self.tail_tracks = result.get('tail_tracks', [])
+        self.off_play = result.get('off_play')
         self.decoded = len(result['pts'])
         self.duplicates = result['duplicates']
         self.unique = self.decoded-self.duplicates
