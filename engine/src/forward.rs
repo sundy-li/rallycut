@@ -1,0 +1,123 @@
+//! Model is created and destroyed on its owner thread. Two FP32 slots allow
+//! CPU preprocessing of the next batch while Core ML reads the previous one.
+use crate::{
+    batch::Normalizer,
+    native::{self, Model, OUTPUT},
+};
+use anyhow::{ensure, Context, Result};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::mpsc::{sync_channel, Receiver, SyncSender},
+    thread,
+    time::Instant,
+};
+
+type Job = (Normalizer, usize);
+#[derive(Default)]
+pub struct Stats {
+    pub seconds: f64,
+    pub hashes: Vec<String>,
+    pub count: usize,
+    pub ended: Option<Instant>,
+}
+
+pub struct Forward {
+    jobs: Option<SyncSender<Job>>,
+    free: Receiver<Normalizer>,
+    handle: Option<thread::JoinHandle<Result<Stats>>>,
+    serial: bool,
+    spare: Option<Normalizer>,
+    pub failed: bool,
+}
+impl Forward {
+    pub fn new(path: String, serial: bool, audit: bool) -> Result<Self> {
+        let (send, jobs) = sync_channel::<Job>(1);
+        let (recycle, free) = sync_channel(2);
+        recycle
+            .send(Normalizer::new())
+            .ok()
+            .context("buffer initialization")?;
+        let (ready, wait) = sync_channel(0);
+        let handle = thread::Builder::new()
+            .name("coreml".into())
+            .spawn(move || {
+                let model = Model::load(&path)?;
+                let mut output = vec![0.; 4 * OUTPUT];
+                let mut stats = Stats::default();
+                ready.send(())?;
+                for (mut slot, n) in jobs {
+                    let start = Instant::now();
+                    model.predict(slot.storage(), n, &mut output)?;
+                    stats.seconds += start.elapsed().as_secs_f64();
+                    stats.count += 1;
+                    if audit {
+                        let valid = &output[..n * OUTPUT];
+                        ensure!(valid.iter().all(|v| v.is_finite()), "non-finite heatmap");
+                        stats
+                            .hashes
+                            .push(format!("{:x}", Sha256::digest(native::bytes(valid))));
+                    }
+                    if recycle.send(slot).is_err() {
+                        break;
+                    }
+                }
+                stats.ended = Some(Instant::now());
+                Ok(stats)
+            })?;
+        let mut f = Self {
+            jobs: Some(send),
+            free,
+            handle: Some(handle),
+            serial,
+            spare: None,
+            failed: false,
+        };
+        if wait.recv().is_err() {
+            f.finish()?;
+            anyhow::bail!("model startup failed");
+        }
+        Ok(f)
+    }
+    // The producer owns one Normalizer. Swap it with a free buffer and send
+    // the filled one. In serial mode wait for completion before returning.
+    pub fn submit(&mut self, slot: &mut Normalizer, n: usize) {
+        if self.failed {
+            return;
+        }
+        let Some(spare) = self.spare.take().or_else(|| self.free.recv().ok()) else {
+            self.failed = true;
+            return;
+        };
+        let full = std::mem::replace(slot, spare);
+        if self.jobs.as_ref().unwrap().send((full, n)).is_err() {
+            self.failed = true;
+            return;
+        }
+        if self.serial {
+            // Wait for the worker's completion by keeping the spare locally.
+            match self.free.recv() {
+                Ok(done) => self.spare = Some(done),
+                Err(_) => self.failed = true,
+            }
+        }
+    }
+    pub fn finish(&mut self) -> Result<Stats> {
+        self.jobs.take();
+        let stats = self
+            .handle
+            .take()
+            .unwrap()
+            .join()
+            .map_err(|_| anyhow::anyhow!("Core ML thread panicked"))??;
+        ensure!(!self.failed, "Core ML channel closed early");
+        Ok(stats)
+    }
+}
+impl Drop for Forward {
+    fn drop(&mut self) {
+        self.jobs.take();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}

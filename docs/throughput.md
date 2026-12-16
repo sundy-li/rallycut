@@ -6,6 +6,25 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 2026-12-16 · 17 解码到 Core ML 热图，串行与双缓冲（实验引擎）
+
+基于 `c2ee7d4`，同轮重测 A = Python `DetectionRun` OpenCV 预取 + Core ML 子进程，B = Rust 16 解码线程、4 个并行颜色转换线程，提交每批后等预测完成，C = 同 B 但交替使用两块 20.25 MiB FP32 缓冲，预测与下一批预处理重叠。B 的“串行”仅指模型与预处理的关系。M5 Max，固定本机同一已验证包，每次新进程，A/B/C/C/B/A，耗时取两次均值，FPS 按入批帧数除以均值。含首批、尾批，不含模型装卸。三者均重放 Python 预先计算的切镜位置，不含自主切镜、取峰、跟踪和回合；不与第 16 项的纯前向比较。另跑哈希核对，逐批热图 FP32 SHA-256、帧序均一致，PTS 差异 <1 µs。
+
+| 样本（入批帧/批/切镜） | A 秒 / FPS | B 秒 / FPS | C 秒 / FPS | A→C 节省时间 | A→C 增加 FPS |
+|---|---:|---:|---:|---:|---:|
+| demo 全片 879/74/2 | 1.669 / 526.72 | 1.713 / 513.05 | 1.311 / 670.34 | 0.358 s (21.42%) | +143.62 (+27.27%) |
+| 0041 前 1/10 4392/366/0 | 27.674 / 158.71 | 13.535 / 324.48 | 11.834 / 371.13 | 15.840 s (57.24%) | +212.43 (+133.85%) |
+| 0041 前 1/5 8787/733/0 | 52.870 / 166.20 | 27.138 / 323.79 | 25.070 / 350.50 | 27.801 s (52.58%) | +184.31 (+110.89%) |
+
+分解收益（按上表顺序）：A→B −13.67 / +165.78 / +157.59 FPS（−2.59% / +104.45% / +94.82%）；B→C +157.29 / +46.65 / +26.71 FPS（+30.66% / +14.38% / +8.25%）。1/5 原始墙钟 A 57.0815、48.6593，B 26.5618、27.7136，C 23.9794、26.1598 s。A→B 同时改变了解码库、线程调度、模型调用与 IPC，不能只归因于 Rust。保留双缓冲实验，不切换桌面默认值。引擎 JSON 中推理模式的 batch_seconds 含排队等待，不能与前向相加。
+
+```bash
+cargo build --manifest-path engine/Cargo.toml --release --locked --features coreml
+.venv/bin/python scripts/benchmark_heatmaps.py --video site/public/media/rallycut-demo.mp4 --fraction 1
+.venv/bin/python scripts/benchmark_heatmaps.py --video "$VIDEO" --fraction 1/10
+.venv/bin/python scripts/benchmark_heatmaps.py --video "$VIDEO" --fraction 1/5
+```
+
 ### 2026-12-16 · 16 Rust 经 Objective-C 调用原生 Core ML（独立实验）
 
 基线 `ae9419a` 的 `vision/backends.py:CoreMLBackend.predict` 加复制到预分配输出，对比 Rust `coreml-bench` 同步预测并写回 FP32 缓冲。M5 Max，macOS 15+，同一经 `sidecar_ok` 核验的本地包、ALL 计算单元，输入为各片前 120 帧预归一化的 FP32，返回主机 FP32 热图。Python / 原生 / 原生 / Python，每段 20 批，每批 4 窗共 12 帧，每端累计 480 帧。原生计时在进程内部，排除传输；两端均不计解码、归一化、测试 IPC、启动和取峰。不是第 15 项的预处理 FPS，也不是桌面总速度。

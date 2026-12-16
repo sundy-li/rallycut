@@ -8,6 +8,10 @@ use std::time::Instant;
 
 mod affine;
 mod batch;
+#[cfg(feature = "coreml")]
+mod forward;
+#[cfg(feature = "coreml")]
+mod native;
 mod pool;
 
 fn rgb_chw(bgr: &[u8], out: &mut [u8]) {
@@ -45,7 +49,12 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let batching = matches!(mode.as_str(), "batch" | "fp32");
+    let inference = matches!(mode.as_str(), "serial" | "parallel");
+    ensure!(
+        !inference || cfg!(feature = "coreml"),
+        "requires --features coreml"
+    );
+    let batching = inference || matches!(mode.as_str(), "batch" | "fp32");
     let cuts: Vec<usize> = if batching {
         serde_json::from_reader(std::io::stdin().lock())
             .context("batch expects JSON cut indices on stdin")?
@@ -60,6 +69,16 @@ fn main() -> Result<()> {
     );
     ensure!(limit.is_finite() && limit > 0. && threads <= 64);
     ffmpeg::init()?;
+    #[cfg(feature = "coreml")]
+    let mut forward = if inference {
+        Some(forward::Forward::new(
+            std::env::var("RC_BENCH_PACKAGE")?,
+            mode == "serial",
+            audit,
+        )?)
+    } else {
+        None
+    };
     let start = Instant::now();
     let mut input = format::input(&path)?;
     let stream = input
@@ -78,7 +97,7 @@ fn main() -> Result<()> {
     let mut decoder = context.decoder().video()?;
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
-        "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" => (w, h),
+        "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -114,14 +133,15 @@ fn main() -> Result<()> {
     let mut batch = batching.then(batch::Batch::new);
     let mut batches = vec![];
     let mut batch_seconds = 0.;
-    let mut normalizer = (mode == "fp32").then(batch::Normalizer::new);
+    let mut normalizer = (inference || mode == "fp32").then(batch::Normalizer::new);
     let mut normalize_seconds = 0.;
+    let stopped = std::cell::Cell::new(false);
     let mut emit = |ids: &[usize], data: &[u8]| {
         let hash = if let Some(norm) = &mut normalizer {
             let start = Instant::now();
             let floats = std::hint::black_box(norm.apply(data));
             normalize_seconds += start.elapsed().as_secs_f64();
-            audit.then(|| {
+            let hash = (audit && !inference).then(|| {
                 let mut digest = Sha256::new();
                 let mut bytes = [0u8; 4096];
                 for block in floats.chunks(1024) {
@@ -131,7 +151,13 @@ fn main() -> Result<()> {
                     digest.update(&bytes[..4 * block.len()]);
                 }
                 format!("{:x}", digest.finalize())
-            })
+            });
+            #[cfg(feature = "coreml")]
+            if let Some(f) = &mut forward {
+                f.submit(norm, ids.len() / 3);
+                stopped.set(f.failed);
+            }
+            hash
         } else {
             std::hint::black_box(data);
             audit.then(|| format!("{:x}", Sha256::digest(data)))
@@ -176,7 +202,7 @@ fn main() -> Result<()> {
             hashes.push(format!("{:x}", hash.finalize()));
         }
     };
-    'packets: loop {
+    'packets: while !stopped.get() {
         let mut packet = Packet::empty();
         match packet.read(&mut input) {
             Ok(()) if packet.stream() != index => continue,
@@ -231,11 +257,31 @@ fn main() -> Result<()> {
         batch.flush(&mut emit);
         batch_seconds += start.elapsed().as_secs_f64();
     }
-    let seconds = start.elapsed().as_secs_f64();
+    #[cfg(feature = "coreml")]
+    let (forward_seconds, seconds) = if let Some(f) = &mut forward {
+        let stats = f.finish()?;
+        ensure!(
+            stats.count == batches.len() && stats.count > 0,
+            "incomplete predictions"
+        );
+        hashes = stats.hashes;
+        (
+            stats.seconds,
+            stats
+                .ended
+                .context("missing completion time")?
+                .duration_since(start)
+                .as_secs_f64(),
+        )
+    } else {
+        (0., start.elapsed().as_secs_f64())
+    };
+    #[cfg(not(feature = "coreml"))]
+    let (forward_seconds, seconds) = (0., start.elapsed().as_secs_f64());
     ensure!(!pts.is_empty(), "no frames");
     println!(
         "{}",
-        json!({"seconds":seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
+        json!({"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
         "batches":batches,"batch_seconds":batch_seconds-normalize_seconds,"normalize_seconds":normalize_seconds,"workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())

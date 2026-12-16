@@ -8,6 +8,11 @@ const CAPACITY: usize = 4 * 3;
 pub struct Normalizer(Vec<f32>);
 
 impl Normalizer {
+    #[cfg(feature = "coreml")]
+    pub fn storage(&mut self) -> &mut [f32] {
+        &mut self.0
+    }
+
     pub fn new() -> Self {
         Self(vec![0.0; CAPACITY * FRAME])
     }
