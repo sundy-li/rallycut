@@ -11,9 +11,19 @@ public final class Smoke {
             LocalVideo.verifyModel(dir+"libonnxruntime.so",dir+"model.onnx") != 0)
             throw new AssertionError("Model verification failed");
         System.out.println("model verification passed");
+        LocalVideo.Backend backend = LocalVideo.Backend.valueOf(args[2]);
+        System.out.println("requested backend=" + backend);
         for (boolean cancel : new boolean[]{true, false}) {
-            try (LocalVideo engine = new LocalVideo(dir + "libonnxruntime.so", dir + "model.onnx");
-                 FileInputStream file = new FileInputStream(dir + "sample.mp4")) {
+            LocalVideo opened;
+            try {
+                opened = new LocalVideo(dir + "libonnxruntime.so", dir + "model.onnx",backend);
+            } catch (java.io.IOException unavailable) {
+                if (backend != LocalVideo.Backend.NNAPI_STRICT || !cancel) throw unavailable;
+                System.err.println("NNAPI strict session unavailable: " + unavailable.getMessage());
+                System.exit(3);
+                return;
+            }
+            try (LocalVideo engine = opened; FileInputStream file = new FileInputStream(dir + "sample.mp4")) {
                 int[] reports = {0,0};
                 long start = System.nanoTime();
                 byte[] output;
@@ -42,6 +52,9 @@ public final class Smoke {
                 System.out.println("seconds=" + seconds + " result=" + new java.math.BigInteger(1, digest).toString(16));
                 JSONObject result = new JSONObject(new String(output, StandardCharsets.UTF_8));
                 int frames = result.getInt("sampled_frames");
+                int tracks=result.getJSONArray("tracks").length(), rallies=result.getJSONArray("rallies").length();
+                System.out.println("tracks="+tracks+", rallies="+rallies);
+                if (args[3].equals("1") && (frames<850 || tracks==0 || rallies==0)) throw new AssertionError("Incomplete demo analysis");
                 int impacts = result.optInt("audio_impacts", -1);
                 if (args[1].equals("0") ? impacts < 1 : impacts != -1) throw new AssertionError("Unexpected audio: " + impacts);
                 System.out.println("audio impacts=" + impacts);

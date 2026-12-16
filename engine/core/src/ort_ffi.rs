@@ -42,13 +42,23 @@ pub unsafe extern "C" fn rc_ort_verify(library: *const c_char, model: *const c_c
 /// Both arguments must point to valid NUL-terminated local UTF-8 paths.
 #[no_mangle]
 pub unsafe extern "C" fn rc_ort_open(library: *const c_char, model: *const c_char) -> *mut Model {
-    if library.is_null() || model.is_null() {
+    rc_ort_open_backend(library, model, 0)
+}
+/// # Safety
+/// Paths must be live NUL-terminated UTF-8 strings as for rc_ort_open.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ort_open_backend(
+    library: *const c_char,
+    model: *const c_char,
+    backend: u32,
+) -> *mut Model {
+    if backend > 1 || library.is_null() || model.is_null() {
         return ptr::null_mut();
     }
     catch_unwind(|| {
         let library = CStr::from_ptr(library).to_str().ok()?;
         let path = CStr::from_ptr(model).to_str().ok()?;
-        Model::open(library.as_ref(), path.as_ref())
+        Model::open_with_backend(library.as_ref(), path.as_ref(), backend == 1)
             .ok()
             .map(|m| Box::into_raw(Box::new(m)))
     })

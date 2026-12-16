@@ -17,7 +17,7 @@ JNIEXPORT jint JNICALL FN(verify)(JNIEnv *e,jclass cls,jbyteArray library,jbyteA
     if ((*e)->ExceptionCheck(e)) return -1;
     return rc_ort_verify(library?a:NULL,b);
 }
-JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteArray model) {
+JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteArray model,jint backend) {
     if (!library || !model) return 0;
     jsize n=(*e)->GetArrayLength(e,library),m=(*e)->GetArrayLength(e,model);
     if (n<=0 || m<=0 || n>4096 || m>4096) return 0;
@@ -27,7 +27,7 @@ JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteAr
     if ((*e)->ExceptionCheck(e)) return 0;
     Video *v=calloc(1,sizeof(Video));
     if (!v) return 0;
-    v->model=rc_ort_open(a,b);
+    v->model=rc_ort_open_backend(a,b,backend);
     if (!v->model) {free(v);return 0;}
     v->session=rc_session_new();
     return (jlong)(intptr_t)v;

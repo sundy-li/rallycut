@@ -28,6 +28,10 @@ AAR 不请求网络权限。0.3.0 试用 APK 单独声明 INTERNET，只在用�
 
 0.4.0 增加可选 `hf-mirror.com` 镜像。仅为已获授权的公开 ONNX 仓库设置构建变量 `RALLYCUT_HF_REPO=owner/repo` 和 `RALLYCUT_HF_REVISION`（完整 40 位提交 ID），根目录文件名 `BlurBall.onnx`，再运行 `bash scripts/build-android-trial.sh`。未配置时不预填地址。勾选镜像后先请求同路径的镜像，传输或哈希失败则回到 `huggingface.co`。私有仓库不要勾选；带查询参数的地址、其他主机及 `main` 不可用于镜像。不会自动上传或创建仓库。
 
+## 推理后端
+
+默认 `LocalVideo(runtime, model)` 使用 ORT CPU。Android 10 及以上可以显式构造 `LocalVideo(runtime, model, LocalVideo.Backend.NNAPI_STRICT)` 进行硬件试验。该路径关闭 NNAPI CPU 设备、ORT CPU 回退和 FP16 放宽，模型无法完整分配时抛出 IOException。若要改用 CPU，请关闭当前会话，从头重新分析，不能把 CPU 结果标为硬件加速。模拟器的示例驱动不等同于手机 GPU/NPU。
+
 ## 模拟器测试
 
 使用独立的本机 ARM64 模拟器。以下命令从构建好的 AAR 提取 JNI 和类，使用 D8 与 `app_process` 运行，测试后清理模拟器临时目录。不安装应用、不使用用户视频。
@@ -36,5 +40,7 @@ AAR 不请求网络权限。0.3.0 试用 APK 单独声明 INTERNET，只在用�
 ANDROID_SERIAL=emulator-5580 RALLYCUT_ANDROID_ORT=/absolute/libonnxruntime.so \
   RALLYCUT_ONNX_MODEL=/absolute/BlurBall.onnx bash scripts/test-android.sh
 ```
+
+加 `RALLYCUT_FULL_DEMO=1` 可用公开 demo 原始整片（不转码）；`RALLYCUT_BACKEND=NNAPI_STRICT` 显式请求严格模式，初始化不可用时测试退出码 3，不计成绩。
 
 测试依赖 SDK Build Tools 35.0.0、adb、FFmpeg，使用公开 demo 的前三秒。不是 Gradle 集成、硬解、真机性能或全量准确率验收。

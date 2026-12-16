@@ -23,6 +23,8 @@ typedef int32_t (*RcPredict)(void *, float *, int32_t, float *);
 // Pinned BlurBall ONNX: 0 OK, -1 invalid file, -2 forward failed. NULL library skips forward.
 int32_t rc_ort_verify(const char *runtime_library, const char *model);
 void *rc_ort_open(const char *runtime_library, const char *model);
+// 0: CPU, 1: experimental Android NNAPI (API 29+, no CPU fallback).
+void *rc_ort_open_backend(const char *runtime_library, const char *model, uint32_t backend);
 int32_t rc_ort_predict(void *, float *, int32_t, float *);
 void rc_ort_close(void *);
 #endif

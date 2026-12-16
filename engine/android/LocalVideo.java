@@ -19,7 +19,8 @@ public final class LocalVideo implements AutoCloseable {
     public static int verifyModel(String runtime, String model) {
         return verify(runtime == null ? null : runtime.getBytes(StandardCharsets.UTF_8), model.getBytes(StandardCharsets.UTF_8));
     }
-    private static native long open(byte[] runtime, byte[] model);
+    public enum Backend { CPU, NNAPI_STRICT }
+    private static native long open(byte[] runtime, byte[] model, int backend);
     private static native int frame(long handle, double pts, int w, int h, int left, int top, boolean hd,
             ByteBuffer y, int ys, int yp, ByteBuffer u, int us, int up, ByteBuffer v, int vs, int vp);
     private static native int pcm(long handle, double pts, int rate, int channels, ByteBuffer data);
@@ -34,8 +35,14 @@ public final class LocalVideo implements AutoCloseable {
         if (cancelled || Thread.currentThread().isInterrupted()) throw new InterruptedException("Analysis cancelled");
     }
     public LocalVideo(String runtime, String model) throws IOException {
-        handle = open(runtime.getBytes(StandardCharsets.UTF_8), model.getBytes(StandardCharsets.UTF_8));
-        if (handle == 0) throw new IOException("Cannot open local ORT/BlurBall model");
+        this(runtime,model,Backend.CPU);
+    }
+    public LocalVideo(String runtime,String model,Backend backend) throws IOException {
+        if (backend == null) throw new IllegalArgumentException("Missing backend");
+        boolean nnapi = backend == Backend.NNAPI_STRICT;
+        if (nnapi && android.os.Build.VERSION.SDK_INT < 29) throw new IOException("NNAPI strict requires Android 10+");
+        handle = open(runtime.getBytes(StandardCharsets.UTF_8), model.getBytes(StandardCharsets.UTF_8),nnapi ? 1 : 0);
+        if (handle == 0) throw new IOException(nnapi ? "NNAPI 不支持完整模型，请改用 CPU" : "Cannot open local ORT/BlurBall model");
     }
     private void push(Image image, double seconds, boolean hd) throws IOException {
         if (image == null || image.getFormat() != ImageFormat.YUV_420_888) throw new IOException("Expected YUV420");
