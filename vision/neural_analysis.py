@@ -13,7 +13,6 @@ from shot_boundary import ShotMonitor
 from inference_pipeline import run_batches
 from performance import ProcessingRate
 from video_decode import decoded_frames,open_capture
-from audio_features import impact_times
 from rally_transits import side_view
 from rally_state import BallValidity,resegment,validate_net_region,VERSION as RALLY_VERSION
 
@@ -238,7 +237,16 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
                          batch_size=batch_size,pipeline=pipeline,decoder=decoder,calibration_jump_samples=calibration_jump_samples,
                          table_mode=table_mode)
     detector,monitor=run.detector,run.monitor
-    impacts=impact_times(audio_path) if audio_path else []
+    impacts=[]
+    if audio_path:
+        if native_engine:
+            import json, subprocess
+            impacts=json.loads(subprocess.check_output(
+                [native_engine,'--audio-impacts',audio_path],
+                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)))
+        else:
+            from audio_features import impact_times
+            impacts=impact_times(audio_path)
     stage=TrackingStage(duration,impacts,net_region)
     if l0_recorder is not None:l0_recorder.start(run,impacts,bool(audio_path))
     state={'last_report':-2.0,'last_candidates':None,'last_table':None,'emitted':0}

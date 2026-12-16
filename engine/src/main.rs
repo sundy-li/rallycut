@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::time::Instant;
 
 mod affine;
+mod audio;
 mod batch;
 #[cfg(feature = "coreml")]
 mod forward;
@@ -38,6 +39,11 @@ fn channel_order() {
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context("expected video path")?;
+    if path == "--audio-impacts" {
+        let wav = args.next().context("expected WAV path")?;
+        println!("{:?}", audio::impacts(wav.as_ref())?);
+        return Ok(());
+    }
     let limit: f64 = args.next().context("expected seconds")?.parse()?;
     let mode = args
         .next()
