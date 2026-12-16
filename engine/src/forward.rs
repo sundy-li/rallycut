@@ -12,7 +12,10 @@ use std::{
     time::Instant,
 };
 
-type Frames = Vec<(usize, f64)>;
+type Frames = Vec<(usize, f64, usize)>;
+fn tracks(rows: Vec<rallycut_core::tracking::Track>) -> Vec<(u64, Vec<[f64; 4]>)> {
+    rows.into_iter().map(|tr| (tr.id, tr.points)).collect()
+}
 type Job = (Normalizer, usize, Option<(u32, u32)>, Option<Frames>);
 #[derive(Default)]
 pub struct Stats {
@@ -48,6 +51,8 @@ impl Forward {
                 let mut stats = Stats::default();
                 ready.send(())?;
                 let mut peaks = crate::peaks::Peaks::default();
+                let mut tracker = rallycut_core::tracking::Tracker::default();
+                let mut streaming = false;
                 for (mut slot, n, size, frames) in jobs {
                     let start = Instant::now();
                     model.predict(slot.storage(), n, &mut output)?;
@@ -66,11 +71,18 @@ impl Forward {
                                 && valid.iter().all(|v| v.is_finite()),
                             "invalid detection batch"
                         );
+                        streaming = true;
+                        let done: Vec<_> = frames
+                            .iter()
+                            .zip(&stats.points)
+                            .map(|(&(_, t, shot), row)| tracks(tracker.observe(t, shot, row)))
+                            .collect();
+                        let frames: Vec<_> = frames.iter().map(|&(i, t, _)| (i, t)).collect();
                         let mut out = std::io::stdout().lock();
                         writeln!(
                             out,
                             "{}",
-                            serde_json::json!({"frames":frames,"points":stats.points})
+                            serde_json::json!({"frames":frames,"points":stats.points,"tracks":done})
                         )?;
                         out.flush()?;
                         stats.points.clear();
@@ -84,6 +96,12 @@ impl Forward {
                     if recycle.send(slot).is_err() {
                         break;
                     }
+                }
+                if streaming {
+                    println!(
+                        "{}",
+                        serde_json::json!({"tail_tracks":tracks(tracker.finish())})
+                    );
                 }
                 stats.ended = Some(Instant::now());
                 Ok(stats)

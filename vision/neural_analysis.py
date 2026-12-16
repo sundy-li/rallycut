@@ -8,7 +8,7 @@ import math
 import os
 import time
 from pretrained import MODEL,BlurBallDetector
-from visual import update_tracks
+from visual import Track, update_tracks
 from shot_boundary import ShotMonitor
 from inference_pipeline import run_batches
 from performance import ProcessingRate
@@ -64,7 +64,10 @@ class TrackingStage:
         return resegment(self.accepted,self.impacts,self.duration,self.validity,finalize=horizon is None,horizon=horizon,
                          cuts=self.cuts,geometry_segments=segments,track_size=(960,540))
 
-    def observe(self,timestamp,shot,raw):
+    def accept_native(self,tracks):
+        self.accepted.extend(Track(tid,[tuple(p) for p in points]) for tid,points in tracks)
+
+    def observe(self,timestamp,shot,raw,native_tracks=None):
         validity=self.validity
         if self.current_shot!=shot.shot_id:
             self.accepted.extend(t for t in self.active if accepted_neural_track(t));self.active=[]
@@ -88,8 +91,11 @@ class TrackingStage:
             rule_points=[(x,y,s) for x,y,s in raw if y<=table_bounds[3]+.07 and
                          table_bounds[0]-.2<=x<=table_bounds[2]+.2]
             validity.observe(timestamp,rule_points)
-        self.active,done,self.next_id=update_tracks(self.active,candidates,timestamp,self.next_id,960)
-        self.accepted.extend(t for t in done if accepted_neural_track(t))
+        if native_tracks is not None:
+            self.accept_native(native_tracks)
+        else:
+            self.active,done,self.next_id=update_tracks(self.active,candidates,timestamp,self.next_id,960)
+            self.accepted.extend(t for t in done if accepted_neural_track(t))
         return candidates
 
     def finish(self,state,cuts):
@@ -254,7 +260,7 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
 
     def on_record(record,raw):
         timestamp=record['t']
-        candidates=stage.observe(timestamp,record['shot'],raw)
+        candidates=stage.observe(timestamp,record['shot'],raw,record.get('tracks'))
         if l0_recorder is not None:l0_recorder.frame(timestamp,record['shot'],raw)
         if frame_callback:frame_callback(record,raw,candidates)
         table_bounds=stage.table_bounds
@@ -279,6 +285,7 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
             state['last_report']=timestamp
 
     stages=run.run(on_record)
+    if native_engine:stage.accept_native(run.tail_tracks)
     rates=run.rates
     if performance_callback:
         final_rate=rates.snapshot();final_rate['stage']='finalizing';performance_callback(final_rate)

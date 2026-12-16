@@ -19,6 +19,7 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
         env['RC_BENCH_PACKAGE'] = str(package.resolve())
     transform = None
     delivered = []
+    tail = None
     indices, snapshots, cuts = [], [], []
     with subprocess.Popen([binary, path, str(duration), mode, '16', '4'],
                           env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
@@ -40,12 +41,16 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
                     rows = [row for window in detector.predict(windows) for row in window]
                     header = {'frames':frames, 'points':rows}
                 if isinstance(header, dict) and 'frames' in header:
-                    for (i,t), row in zip(header['frames'], header['points'], strict=True):
+                    done = [None]*len(header['frames']) if detector else header['tracks']
+                    for (i,t), row, tracks in zip(header['frames'], header['points'], done, strict=True):
                         pos = bisect_right(indices, i)-1
                         if pos < 0 or not math.isfinite(t) or (delivered and t <= delivered[-1][1]):
                             raise ValueError('invalid native frame sequence')
                         delivered.append((i,t))
-                        on_record({'frame_index':i, 'shot':snapshots[pos], 't':t}, [tuple(p) for p in row])
+                        on_record({'frame_index':i, 'shot':snapshots[pos], 't':t, 'tracks':tracks}, [tuple(p) for p in row])
+                    continue
+                if isinstance(header, dict) and 'tail_tracks' in header:
+                    tail = header['tail_tracks']
                     continue
                 if isinstance(header, dict):
                     if child.wait(timeout=10):
@@ -86,6 +91,10 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
     if on_record and delivered != [(i,header['pts'][i]) for i in ids]:
         raise ValueError('incomplete native stream')
     shots = [snapshots[bisect_right(indices,i)-1] for i in ids]
+    if mode == 'stream':
+        if tail is None:
+            raise ValueError('missing native track closure')
+        header['tail_tracks'] = tail
     return header, shots, monitor
 
 
@@ -134,6 +143,7 @@ class NativeRun:
             close = getattr(getattr(self.detector, 'backend', None), 'close', None)
             if close:
                 close()
+        self.tail_tracks = result.get('tail_tracks', [])
         self.decoded = len(result['pts'])
         self.duplicates = result['duplicates']
         self.unique = self.decoded-self.duplicates

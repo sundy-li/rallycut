@@ -6,6 +6,14 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 29 共享 Rust 轨迹跟踪与接纳（基线 `6cb93af`）
+
+M5 Max，Core ML `stream` 将不可变镜头编号随 PTS 一起送入推理线程，按帧发出已接纳轨迹，结束时单独排空。Python 仅消费这些轨迹，不重复匹配；portable 和 L0 回放仍用 Python 基准。切镜、失配、静止点过滤有 Rust 测试。`off_play` 显示标记和回合仍在 Python。
+
+`benchmark_worker.py --video site/public/media/rallycut-demo.mp4 --fraction 1` 同轮 ABBA：Python 2.616 → 原生 2.212 s（−0.403 s，−15.41%），336.07 → 397.31 FPS（+61.24，+18.22%），879 帧、30 轨迹、4 回合一致。这是整条路径，不能归因给跟踪器；相对第 28 项原生 2.198 → 2.212 s（+0.014 s，+0.66%，不同轮次），采用为跨端共享，不宣称提速。
+
+`--verify-library` 六片新鲜推理逐片 matched，TP/FP/FN 244/3/11，F1 97.21% → 97.21%（0 pp）。核心已交叉编译 iOS 和 Android ARM64，未验证移动端推理。
+
 ### 28 提取共享 `rallycut-core`（基线 `901ff35`）
 
 在 `engine/` 执行 `cargo build --locked --release -p rallycut-core --target aarch64-apple-ios` 得到静态库。Android 设置 `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` 为 NDK 的 `aarch64-linux-android24-clang` 路径，改用 `--target aarch64-linux-android` 得到 `.so`。`core/include/rallycut.h` 暴露 BGR24 → RGB CHW 和热图 → 原片归一化点，宿主负责本地解码、时间戳和推理。iOS 通过 C 链接，Android ARM64 仅依赖 libc/libdl；未在手机运行，尚非完整回合分析 ABI。

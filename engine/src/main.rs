@@ -141,6 +141,7 @@ fn main() -> Result<()> {
     let mut normalize_seconds = 0.;
     let stopped = std::cell::Cell::new(false);
     let ordered_pts = std::cell::RefCell::new(Vec::<f64>::new());
+    let shot_ids = std::cell::RefCell::new(Vec::new());
     let mut emit = |ids: &[usize], data: &[u8]| {
         if portable {
             use std::io::Write;
@@ -179,7 +180,8 @@ fn main() -> Result<()> {
                     (autonomous || mode == "points").then_some((w, h)),
                     streaming.then(|| {
                         let ts = ordered_pts.borrow();
-                        ids.iter().map(|&i| (i, ts[i])).collect()
+                        let shots = shot_ids.borrow();
+                        ids.iter().map(|&i| (i, ts[i], shots[i])).collect()
                     }),
                 );
                 stopped.set(f.failed);
@@ -227,6 +229,7 @@ fn main() -> Result<()> {
             }
         }
         if streaming {
+            shot_ids.borrow_mut().push(cuts.len());
             ordered_pts.borrow_mut().push(times[completed]);
         }
         completed += 1;
