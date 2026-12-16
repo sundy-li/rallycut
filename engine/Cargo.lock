@@ -310,15 +310,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rallycut-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hound",
+ "realfft",
+ "rustfft",
+]
+
+[[package]]
 name = "rallycut-decode-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "cc",
  "ffmpeg-next",
- "hound",
- "realfft",
- "rustfft",
+ "rallycut-core",
  "serde_json",
  "sha2",
 ]

@@ -7,27 +7,16 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
-mod affine;
-mod audio;
-mod batch;
+use rallycut_core::{affine, audio, batch, Monitor};
 #[cfg(feature = "coreml")]
 mod forward;
 #[cfg(feature = "coreml")]
 mod native;
 #[cfg(feature = "coreml")]
-mod peaks;
+use rallycut_core::peaks;
 mod pool;
 
-fn rgb_chw(bgr: &[u8], out: &mut [u8]) {
-    let n = bgr.len() / 3;
-    let (red, rest) = out.split_at_mut(n);
-    let (green, blue) = rest.split_at_mut(n);
-    for (((r, g), b), p) in red.iter_mut().zip(green).zip(blue).zip(bgr.chunks_exact(3)) {
-        *r = p[2];
-        *g = p[1];
-        *b = p[0];
-    }
-}
+use rallycut_core::affine::rgb_chw;
 
 #[test]
 fn channel_order() {
@@ -206,7 +195,7 @@ fn main() -> Result<()> {
     let mut chw_seconds = 0.;
     let mut monitor = if autonomous {
         Some(
-            shot_probe::Monitor::new(w as usize, h as usize)
+            Monitor::new(w as usize, h as usize)
                 .context("requires width multiple of 128 and height multiple of 72")?,
         )
     } else {
@@ -244,7 +233,7 @@ fn main() -> Result<()> {
         conversion += seconds;
         if let Some(transform) = &mut transform {
             let before = Instant::now();
-            let pixels = std::hint::black_box(transform.apply(output));
+            let pixels = std::hint::black_box(transform.apply(output.data(0), output.stride(0)));
             affine_seconds += before.elapsed().as_secs_f64();
             let pixels = if let Some(out) = &mut chw {
                 let start = Instant::now();

@@ -1,6 +1,10 @@
-//! Benchmark fast path for exact 64x36 strided BGR samples. A candidate
-//! still needs the motion veto and timestamp gate in ShotMonitor.
+//! Shared local algorithms. Decoders and inference backends live in platform hosts.
+pub mod affine;
+pub mod audio;
+pub mod batch;
+mod ffi;
 mod motion;
+pub mod peaks;
 pub use motion::Monitor;
 const N: usize = 32 * 18;
 type Thumb = [u8; N];

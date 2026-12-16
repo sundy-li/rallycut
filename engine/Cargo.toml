@@ -1,5 +1,7 @@
 [workspace]
 resolver = "2"
+members = ["core"]
+default-members = [".", "core"]
 
 [package]
 name = "rallycut-decode-bench"
@@ -7,11 +9,6 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 default-run = "rallycut-decode-bench"
-
-[lib]
-name = "shot_probe"
-path = "src/shot.rs"
-crate-type = ["cdylib", "rlib"]
 
 [features]
 coreml = ["dep:cc"]
@@ -29,6 +26,4 @@ ffmpeg-next = { version = "8", default-features = false, features = ["format", "
 anyhow = "1"
 sha2 = "0.10"
 serde_json = "1"
-rustfft = "6.4.1"
-hound = "3.5.1"
-realfft = "3.5.0"
+rallycut-core = { path = "core" }

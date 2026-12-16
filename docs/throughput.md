@@ -6,6 +6,12 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 28 提取共享 `rallycut-core`（基线 `901ff35`）
+
+在 `engine/` 执行 `cargo build --locked --release -p rallycut-core --target aarch64-apple-ios` 得到静态库。Android 设置 `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` 为 NDK 的 `aarch64-linux-android24-clang` 路径，改用 `--target aarch64-linux-android` 得到 `.so`。`core/include/rallycut.h` 暴露 BGR24 → RGB CHW 和热图 → 原片归一化点，宿主负责本地解码、时间戳和推理。iOS 通过 C 链接，Android ARM64 仅依赖 libc/libdl；未在手机运行，尚非完整回合分析 ABI。
+
+M5 Max，demo 全 worker 同轮 ABBA Python/原生/原生/Python 2.6553/2.4036/1.9919/2.4822 s，2.569 → 2.198 s（−0.371 s，−14.44%），342.19 → 399.95 FPS（+57.77，+16.88%），879 帧/30 轨迹/4 回合一致。采用拆分以复用代码，不视为拆分本身提速。切镜基准改用 `cargo build -p rallycut-core --release --locked`。
+
 ### 27 原生 WAV 冲击检测（基线 `6adc756`）
 
 同一份 FFmpeg 16 kHz 单声道 PCM16 WAV，比较 Python `impact_times` 与 release `--audio-impacts`（含启动、JSON，不含提取 WAV）。首次复数 FFT 的 ABBA 未预热，demo 9.63 → 212.26 ms（+202.63 ms，+2104%），0041 全片 180.50 → 242.53 ms（+62.03 ms，+34.37%），不采用。改为 realfft，双方各预热一次后 ABBA：

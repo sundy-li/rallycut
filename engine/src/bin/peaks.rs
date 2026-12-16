@@ -1,12 +1,10 @@
 //! Standalone benchmark: little-endian FP32 heatmaps on stdin, one JSON reply per batch.
 use anyhow::{ensure, Result};
+use rallycut_core::peaks::{Peaks, H, W};
 use std::{
     io::{self, Read},
     time::Instant,
 };
-#[path = "../peaks.rs"]
-mod peaks;
-use peaks::{Peaks, H, W};
 fn main() -> Result<()> {
     let mut input = io::stdin().lock();
     let mut peaks = Peaks::default();

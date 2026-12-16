@@ -100,7 +100,7 @@ def main():
     p.add_argument('--video', required=True, type=Path)
     p.add_argument('--fraction', choices=['1','1/5','1/10'], default='1/10')
     args = p.parse_args()
-    lib = ct.CDLL(str(ROOT/'engine/target/release/libshot_probe.dylib'))
+    lib = ct.CDLL(str(ROOT/'engine/target/release/librallycut_core.dylib'))
     probe = lib.rc_probe
     probe.argtypes = [ct.c_void_p, ct.c_size_t, ct.c_size_t, ct.c_void_p, ct.c_void_p]
     probe.restype = ct.c_int

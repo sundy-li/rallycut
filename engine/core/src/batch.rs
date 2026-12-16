@@ -7,8 +7,12 @@ const CAPACITY: usize = 4 * 3;
 /// pretrained.normalize_input; reciprocal multiplication can change rounding.
 pub struct Normalizer(Vec<f32>);
 
+impl Default for Normalizer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Normalizer {
-    #[cfg(feature = "coreml")]
     pub fn storage(&mut self) -> &mut [f32] {
         &mut self.0
     }
@@ -46,6 +50,11 @@ pub struct Batch {
     pub duplicates: usize,
 }
 
+impl Default for Batch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Batch {
     pub fn new() -> Self {
         Self {
