@@ -12,7 +12,7 @@ from backends import locate_artifact
 from coreml_model import sidecar_ok
 
 
-def check(data, video, package):
+def check(data, video, package, geometry):
     found = data.valid_cache(video, 'coreml')
     if not found:
         raise ValueError('no verified Core ML L0')
@@ -20,9 +20,13 @@ def check(data, video, package):
     reason = detection_cache.stale_reason(doc)
     if reason or doc['key']['device'] != 'coreml':
         raise ValueError(reason or 'wrong device')
-    native = json.loads(subprocess.check_output(
-        [BIN, video['path'], str(doc['duration']), 'autonomous', '16', '4'],
-        env={**os.environ, 'RC_BENCH_PACKAGE': str(package.resolve())}, timeout=1800))
+    if geometry:
+        from native_geometry import detect
+        native, snapshots, monitor = detect(BIN, package, video['path'], doc['duration'])
+    else:
+        native = json.loads(subprocess.check_output(
+            [BIN, video['path'], str(doc['duration']), 'autonomous', '16', '4'],
+            env={**os.environ, 'RC_BENCH_PACKAGE': str(package.resolve())}, timeout=1800))
     indices = [i for ids, _ in native['batches'] for i in ids]
     pts = native['pts']
     times = [pts[i] for i in indices]
@@ -43,7 +47,17 @@ def check(data, video, package):
     # independent coverage checks. Never publish this hybrid as an L0 cache.
     hybrid = {**doc, 'frames': {**frames, 'raw': points}}
     start = perf_counter()
-    after = detection_cache.replay(hybrid)
+    if geometry:
+        from neural_analysis import TrackingStage
+        stage = TrackingStage(doc['duration'], doc['impacts'])
+        for t, shot, row in zip(times, snapshots, points, strict=True):
+            stage.observe(t, shot, [tuple(p) for p in row])
+        rallies, tracks = stage.finish(monitor.state, monitor.cuts)
+        after = dict(rallies=rallies, tracks=tracks, summary=dict(
+            rally_events=stage.validity.events, table_segments=monitor.segments(doc['duration']),
+            camera_cuts=len(cuts), track_count=len(tracks)))
+    else:
+        after = detection_cache.replay(hybrid)
     elapsed = perf_counter()-start
     for key in ('tracks', 'rallies', 'summary'):
         if before[key] != after[key]:
@@ -61,6 +75,7 @@ def main():
     p.add_argument('--labels', default=os.getenv('RALLYCUT_LABELS_DIR'))
     p.add_argument('--video', action='append')
     p.add_argument('--compare', default='v17')
+    p.add_argument('--geometry', action='store_true')
     args = p.parse_args()
     if not args.labels:
         p.error('set RALLYCUT_LABELS_DIR')
@@ -76,7 +91,7 @@ def main():
         try:
             if vid not in baseline['videos']:
                 raise ValueError('absent from baseline')
-            report['videos'][vid] = check(data, video, package)
+            report['videos'][vid] = check(data, video, package, args.geometry)
         except (AssertionError, ValueError, subprocess.SubprocessError) as exc:
             failures.append(f'{vid}: {str(exc)[:400]}')
             print(failures[-1], flush=True)

@@ -51,7 +51,8 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let autonomous = mode == "autonomous";
+    let geometry = mode == "geometry";
+    let autonomous = mode == "autonomous" || geometry;
     let inference = autonomous || matches!(mode.as_str(), "serial" | "parallel" | "points");
     ensure!(
         !inference || cfg!(feature = "coreml"),
@@ -101,7 +102,7 @@ fn main() -> Result<()> {
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
         "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
-        | "points" | "autonomous" => (w, h),
+        | "points" | "autonomous" | "geometry" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -182,12 +183,29 @@ fn main() -> Result<()> {
     } else {
         None
     };
-    let mut consume = |output: &Video, seconds: f64, times: &[f64]| {
+    let mut due = 0.;
+    let mut consume = |output: &Video, seconds: f64, times: &[f64]| -> Result<()> {
         if let Some(m) = &mut monitor {
             let len = w as usize * h as usize * 3;
-            assert_eq!(output.stride(0), w as usize * 3);
-            if m.push(times[completed], &output.data(0)[..len]) {
+            ensure!(
+                output.stride(0) == w as usize * 3,
+                "expected tightly packed BGR"
+            );
+            let t = times[completed];
+            let cut = m.push(t, &output.data(0)[..len]);
+            if cut {
                 cuts.push(completed);
+            }
+            if geometry && (cut || t >= due) {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                writeln!(out, "{}", json!([completed, t, cut, w, h]))?;
+                out.write_all(&output.data(0)[..len])?;
+                out.flush()?;
+                let mut reply = String::new();
+                std::io::stdin().read_line(&mut reply)?;
+                due = reply.trim().parse::<f64>()?;
+                ensure!(due.is_finite() && due > t, "invalid geometry deadline");
             }
         }
         completed += 1;
@@ -224,6 +242,7 @@ fn main() -> Result<()> {
             }
             hashes.push(format!("{:x}", hash.finalize()));
         }
+        Ok(())
     };
     'packets: while !stopped.get() {
         let mut packet = Packet::empty();
@@ -244,6 +263,9 @@ fn main() -> Result<()> {
             }
             let t =
                 (frame.timestamp().context("missing frame timestamp")? - origin) as f64 * time_base;
+            // Match CAP_PROP_POS_MSEC followed by DetectionRun's /1000.
+            // An ulp can move a >=1s geometry probe to the following frame.
+            let t = if autonomous { t * 1000.0 / 1000.0 } else { t };
             if t > limit {
                 break 'packets;
             }
@@ -252,11 +274,11 @@ fn main() -> Result<()> {
             if let Some(scaler) = &mut scaler {
                 let before = Instant::now();
                 scaler.run(&frame, &mut output)?;
-                consume(&output, before.elapsed().as_secs_f64(), &pts);
+                consume(&output, before.elapsed().as_secs_f64(), &pts)?;
             } else if let Some(pool) = &mut pool {
                 let buffer = if pool.full() {
                     let (ready, seconds) = pool.next()?.context("missing output")?;
-                    consume(&ready, seconds, &pts);
+                    consume(&ready, seconds, &pts)?;
                     ready
                 } else {
                     Video::empty()
@@ -267,7 +289,7 @@ fn main() -> Result<()> {
     }
     if let Some(mut pool) = pool {
         while let Some((ready, seconds)) = pool.next()? {
-            consume(&ready, seconds, &pts);
+            consume(&ready, seconds, &pts)?;
         }
     }
     ensure!(mode == "decode" || completed == pts.len(), "lost output");
