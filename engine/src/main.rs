@@ -51,7 +51,8 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let geometry = mode == "geometry";
+    let streaming = mode == "stream";
+    let geometry = streaming || mode == "geometry";
     let autonomous = mode == "autonomous" || geometry;
     let inference = autonomous || matches!(mode.as_str(), "serial" | "parallel" | "points");
     ensure!(
@@ -102,7 +103,7 @@ fn main() -> Result<()> {
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
         "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
-        | "points" | "autonomous" | "geometry" => (w, h),
+        | "points" | "autonomous" | "geometry" | "stream" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -141,6 +142,7 @@ fn main() -> Result<()> {
     let mut normalizer = (inference || mode == "fp32").then(batch::Normalizer::new);
     let mut normalize_seconds = 0.;
     let stopped = std::cell::Cell::new(false);
+    let ordered_pts = std::cell::RefCell::new(Vec::<f64>::new());
     let mut emit = |ids: &[usize], data: &[u8]| {
         let hash = if let Some(norm) = &mut normalizer {
             let start = Instant::now();
@@ -163,6 +165,10 @@ fn main() -> Result<()> {
                     norm,
                     ids.len() / 3,
                     (autonomous || mode == "points").then_some((w, h)),
+                    streaming.then(|| {
+                        let ts = ordered_pts.borrow();
+                        ids.iter().map(|&i| (i, ts[i])).collect()
+                    }),
                 );
                 stopped.set(f.failed);
             }
@@ -207,6 +213,9 @@ fn main() -> Result<()> {
                 due = reply.trim().parse::<f64>()?;
                 ensure!(due.is_finite() && due > t, "invalid geometry deadline");
             }
+        }
+        if streaming {
+            ordered_pts.borrow_mut().push(times[completed]);
         }
         completed += 1;
         conversion += seconds;
@@ -331,7 +340,7 @@ fn main() -> Result<()> {
     ensure!(!pts.is_empty(), "no frames");
     println!(
         "{}",
-        json!({"cuts":cuts,"vetoes":monitor.map(|m|m.vetoes),"points":points,"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
+        json!({"duplicates":batch.as_ref().map(|b|b.duplicates),"cuts":cuts,"vetoes":monitor.map(|m|m.vetoes),"points":points,"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
         "batches":batches,"batch_seconds":batch_seconds-normalize_seconds,"normalize_seconds":normalize_seconds,"workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())

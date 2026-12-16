@@ -1,0 +1,116 @@
+"""Experimental sparse full-resolution probes; Rust owns cut decisions."""
+import json
+import math
+import os
+import subprocess
+from bisect import bisect_right
+
+import cv2
+import numpy as np
+from shot_boundary import ShotMonitor, ShotSnapshot
+
+
+def detect(binary, package, path, duration, on_record=None, monitor=None):
+    cv2.setNumThreads(1)
+    monitor = monitor or ShotMonitor(geometry=True)
+    mode = 'stream' if on_record else 'geometry'
+    delivered = []
+    indices, snapshots, cuts = [], [], []
+    with subprocess.Popen([binary, path, str(duration), mode, '16', '4'],
+                          env={**os.environ, 'RC_BENCH_PACKAGE': str(package.resolve())},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        try:
+            while True:
+                line = child.stdout.readline()
+                if not line:
+                    raise RuntimeError(f'native stream closed: {child.wait()}')
+                header = json.loads(line)
+                if isinstance(header, dict) and 'frames' in header:
+                    for (i,t), row in zip(header['frames'], header['points'], strict=True):
+                        pos = bisect_right(indices, i)-1
+                        if pos < 0 or not math.isfinite(t) or (delivered and t <= delivered[-1][1]):
+                            raise ValueError('invalid native frame sequence')
+                        delivered.append((i,t))
+                        on_record({'frame_index':i, 'shot':snapshots[pos], 't':t}, [tuple(p) for p in row])
+                    continue
+                if isinstance(header, dict):
+                    if child.wait(timeout=10):
+                        raise RuntimeError('native detection failed')
+                    break
+                i, t, cut, w, h = header
+                if not (0 < w <= 8192 and 0 < h <= 8192 and math.isfinite(t)):
+                    raise ValueError('invalid geometry header')
+                frame = np.frombuffer(child.stdout.read(w*h*3), np.uint8).reshape(h,w,3)
+                if cut:
+                    cuts.append(i)
+                    monitor.cuts.append(t)
+                    monitor.last_cut = t
+                    monitor.state = ShotSnapshot(len(cuts), t)
+                    monitor.events.append((t, monitor.state))
+                    monitor._restart_probe(t)
+                # Sparse samples must never be compared as adjacent frames.
+                monitor.previous = None
+                state = monitor.push(t, frame)
+                indices.append(i)
+                snapshots.append(state)
+                # A new table needs the next real frame to establish its anchor.
+                due = monitor.next_drift if state.bounds else monitor.next_probe
+                child.stdin.write(f'{max(due, math.nextafter(t, math.inf))}\n'.encode())
+                child.stdin.flush()
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+    if not indices or indices[0] != 0 or cuts != header['cuts']:
+        raise ValueError('geometry/cut coverage changed')
+    monitor.motion_vetoes = header['vetoes']
+    ids = [i for batch,_ in header['batches'] for i in batch]
+    if not ids or header['pts'][-1] < duration-max(1.,duration*.002):
+        raise ValueError('incomplete native analysis')
+    if on_record and delivered != [(i,header['pts'][i]) for i in ids]:
+        raise ValueError('incomplete native stream')
+    shots = [snapshots[bisect_right(indices,i)-1] for i in ids]
+    return header, shots, monitor
+
+
+class NativeRun:
+    """Explicit developer-only desktop adapter. Never selected by the skill."""
+    def __init__(self, binary, path, duration, progress):
+        import platform
+        from pathlib import Path
+        from types import SimpleNamespace
+        import time
+        from backends import locate_artifact
+        from coreml_model import sidecar_ok
+        from pretrained import WEIGHTS_SHA256
+        if platform.system() != 'Darwin' or platform.machine() != 'arm64':
+            raise ValueError('experimental native engine requires Apple Silicon macOS')
+        if os.getenv('RALLYCUT_RUNTIME','auto').lower() not in ('auto','coreml'):
+            raise ValueError('native engine requires Core ML')
+        self.started = time.monotonic()
+        self.binary = Path(binary)
+        if not self.binary.is_absolute() or not self.binary.is_file():
+            raise ValueError('RALLYCUT_NATIVE_ENGINE must be an absolute path to the local engine')
+        self.package = locate_artifact('coreml')
+        if not self.package or not sidecar_ok(self.package):
+            raise ValueError('Rust 试验引擎需要已验证的本地 Core ML 包')
+        self.path, self.duration = path, duration
+        self.detector = SimpleNamespace(device='coreml', precision='fp16', sha256=WEIGHTS_SHA256)
+        self.monitor = ShotMonitor(geometry=True)
+        self.calibration = self.calibration_error = None
+        self.decode_state = {'decode_format':'rust-ffmpeg-bgr24'}
+        progress(0, 'Rust / Core ML 试验引擎')
+
+    def run(self, on_record):
+        from performance import ProcessingRate
+        self.rates = ProcessingRate()
+
+        def consume(record, raw):
+            self.rates.add()
+            on_record(record, raw)
+
+        result, _, _ = detect(self.binary, self.package, self.path, self.duration, consume, self.monitor)
+        self.decoded = len(result['pts'])
+        self.duplicates = result['duplicates']
+        self.unique = self.decoded-self.duplicates
+        return {'wall_seconds':result['seconds'], 'forward_seconds':result['forward_seconds']}

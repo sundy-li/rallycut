@@ -12,7 +12,8 @@ use std::{
     time::Instant,
 };
 
-type Job = (Normalizer, usize, Option<(u32, u32)>);
+type Frames = Vec<(usize, f64)>;
+type Job = (Normalizer, usize, Option<(u32, u32)>, Option<Frames>);
 #[derive(Default)]
 pub struct Stats {
     pub seconds: f64,
@@ -47,7 +48,7 @@ impl Forward {
                 let mut stats = Stats::default();
                 ready.send(())?;
                 let mut peaks = crate::peaks::Peaks::default();
-                for (mut slot, n, size) in jobs {
+                for (mut slot, n, size, frames) in jobs {
                     let start = Instant::now();
                     model.predict(slot.storage(), n, &mut output)?;
                     stats.seconds += start.elapsed().as_secs_f64();
@@ -57,6 +58,22 @@ impl Forward {
                         for map in valid.chunks_exact(OUTPUT / 3) {
                             stats.points.push(peaks.run(map, w.into(), h.into()));
                         }
+                    }
+                    if let Some(frames) = frames {
+                        use std::io::Write;
+                        ensure!(
+                            frames.len() == stats.points.len()
+                                && valid.iter().all(|v| v.is_finite()),
+                            "invalid detection batch"
+                        );
+                        let mut out = std::io::stdout().lock();
+                        writeln!(
+                            out,
+                            "{}",
+                            serde_json::json!({"frames":frames,"points":stats.points})
+                        )?;
+                        out.flush()?;
+                        stats.points.clear();
                     }
                     if audit {
                         ensure!(valid.iter().all(|v| v.is_finite()), "non-finite heatmap");
@@ -87,7 +104,13 @@ impl Forward {
     }
     // The producer owns one Normalizer. Swap it with a free buffer and send
     // the filled one. In serial mode wait for completion before returning.
-    pub fn submit(&mut self, slot: &mut Normalizer, n: usize, size: Option<(u32, u32)>) {
+    pub fn submit(
+        &mut self,
+        slot: &mut Normalizer,
+        n: usize,
+        size: Option<(u32, u32)>,
+        frames: Option<Frames>,
+    ) {
         if self.failed {
             return;
         }
@@ -96,7 +119,13 @@ impl Forward {
             return;
         };
         let full = std::mem::replace(slot, spare);
-        if self.jobs.as_ref().unwrap().send((full, n, size)).is_err() {
+        if self
+            .jobs
+            .as_ref()
+            .unwrap()
+            .send((full, n, size, frames))
+            .is_err()
+        {
             self.failed = true;
             return;
         }

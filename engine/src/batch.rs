@@ -43,6 +43,7 @@ pub struct Batch {
     data: Vec<u8>,
     indices: Vec<usize>,
     previous: Option<usize>,
+    pub duplicates: usize,
 }
 
 impl Batch {
@@ -51,6 +52,7 @@ impl Batch {
             data: vec![0; FRAME * CAPACITY],
             indices: Vec::with_capacity(CAPACITY),
             previous: None,
+            duplicates: 0,
         }
     }
 
@@ -68,6 +70,7 @@ impl Batch {
         }
         if let Some(start) = self.previous {
             if &self.data[start..start + FRAME] == pixels {
+                self.duplicates += 1;
                 return;
             }
         }

@@ -5,6 +5,7 @@ Missing dependencies/unsupported input fail explicitly; never fall back to mocks
 """
 import json
 import math
+import os
 import sys
 from pretrained import MODEL
 from visual import MODEL as CLASSICAL_MODEL
@@ -56,6 +57,8 @@ def main() -> int:
             emit(job_id,'candidates',processed_seconds=processed_seconds,rallies=rallies,
                  tracks=tracks,table_bounds=table_bounds)
         if detector==MODEL:
+            if os.environ.get('RALLYCUT_NATIVE_ENGINE'):
+                options['native_engine']=os.environ['RALLYCUT_NATIVE_ENGINE']
             options['performance_callback']=on_performance
             options['candidates_callback']=on_candidates
         result = analyze(request['video_path'], duration,

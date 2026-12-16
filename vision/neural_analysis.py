@@ -219,16 +219,24 @@ class DetectionRun:
 def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_callback=None,calibration_seconds=600,
             precision='fp32',batch_size=4,pipeline=True,performance_callback=None,decoder='opencv',
             candidates_callback=None,net_region=None,calibration_jump_samples=96,
-            table_mode='optional',l0_recorder=None):
+            table_mode='optional',l0_recorder=None,native_engine=None):
     if table_mode not in TABLE_MODES:raise ValueError('table-mode must be optional, off or precalibrate')
     validate_net_region(net_region)
     if type(batch_size) is not int or not 1<=batch_size<=8:raise ValueError('batch-size must be an integer in 1-8')
     decoder=os.environ.get('RALLYCUT_DECODER',decoder)
     if decoder not in ('opencv','videotoolbox','auto'):raise ValueError('decoder must be opencv, videotoolbox or auto')
     if not isinstance(pipeline,bool):raise ValueError('pipeline must be a boolean')
-    run=DetectionRun(video_path,duration,progress,device=device,calibration_seconds=calibration_seconds,precision=precision,
-                     batch_size=batch_size,pipeline=pipeline,decoder=decoder,calibration_jump_samples=calibration_jump_samples,
-                     table_mode=table_mode)
+    if native_engine:
+        if (table_mode!='optional' or batch_size!=4 or not pipeline or decoder!='opencv' or
+                device!='auto' or precision!='fp32' or l0_recorder is not None or frame_callback is not None):
+            raise ValueError('Rust 试验引擎仅支持默认桌面分析配置')
+        from native_geometry import NativeRun
+        run=NativeRun(native_engine,video_path,duration,progress)
+        decoder='rust-ffmpeg'
+    else:
+        run=DetectionRun(video_path,duration,progress,device=device,calibration_seconds=calibration_seconds,precision=precision,
+                         batch_size=batch_size,pipeline=pipeline,decoder=decoder,calibration_jump_samples=calibration_jump_samples,
+                         table_mode=table_mode)
     detector,monitor=run.detector,run.monitor
     impacts=impact_times(audio_path) if audio_path else []
     stage=TrackingStage(duration,impacts,net_region)
@@ -278,6 +286,7 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
               '声音只作弱佐证，不新建、不延长、不评分分（邻场击球声会误触发）。',
               '球检测分数不是校准后的准确率；回合切分仍是需复核的轨迹/声音规则。',
               '官方权重独立再分发许可待确认，不随应用或 skill 打包。']
+    if native_engine:warnings.append('使用本地 Rust / Core ML 试验引擎。')
     warnings.extend(monitor.warnings)
     if not geometry_available:
         warnings.append('没有可信球桌几何：未判定触网/出界等几何死球，不用全画面矩形冒充球桌。')
