@@ -1,0 +1,114 @@
+package org.rallycut.trial;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+import org.rallycut.engine.LocalVideo;
+
+public final class MainActivity extends Activity {
+    private static final int MODEL=1, VIDEO=2, MINT=0xff75efbf, BG=0xff101817;
+    private final ExecutorService jobs=Executors.newSingleThreadExecutor();
+    private volatile boolean cancelled;
+    private volatile LocalVideo active;
+    private File model;
+    private Button choose, cancel;
+    private ProgressBar progress;
+    private TextView status, summary;
+    private ListView list;
+    private VideoView player;
+    private int stopAt=-1;
+    private final Runnable stopClip=new Runnable(){
+        public void run(){
+            if(stopAt<0)return;
+            if(player.getCurrentPosition()>=stopAt){player.pause();stopAt=-1;}
+            else player.postDelayed(this,60);
+        }
+    };
+    private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    private TextView text(LinearLayout root,String label,int size,int color){
+        TextView v=new TextView(this);v.setText(label);v.setTextSize(size);v.setTextColor(color);
+        v.setPadding(0,dp(6),0,dp(6));root.addView(v,-1,-2);return v;
+    }
+    private Button button(LinearLayout root,String label,int color){
+        Button v=new Button(this);v.setText(label);v.setTextColor(BG);v.setTextSize(16);
+        GradientDrawable shape=new GradientDrawable();shape.setColor(color);shape.setCornerRadius(dp(12));v.setBackground(shape);
+        root.addView(v,-1,dp(50));return v;
+    }
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);model=new File(getFilesDir(),"BlurBall.onnx");
+        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
+        root.setPadding(dp(20),dp(12),dp(20),dp(8));setContentView(root);
+        text(root,"RallyCut   /   Android 试用版",21,MINT);
+        text(root,"本机分析  ·  视频不上传  ·  仅视觉识别",13,0xffacc2bb);
+        player=new VideoView(this);root.addView(player,-1,dp(178));player.setVisibility(View.GONE);
+        player.setOnClickListener(v->{if(player.isPlaying())player.pause();else player.start();});
+        player.setOnErrorListener((mp,a,b)->{status.setText("此视频无法回放，请尝试 H.264 MP4");return true;});
+        status=text(root,model.exists()?"请选择横屏 720p 或 1080p 视频，建议先试短片。":"首次使用，请导入 BlurBall.onnx 模型。只需导入一次。",16,0xfff3f7f6);
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);root.addView(progress,-1,dp(22));
+        choose=button(root,"",MINT);cancel=button(root,"取消分析",0xffffbc96);
+        choose.setOnClickListener(v->{boolean ready=model.exists();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ready?"video/*":"*/*"),ready?VIDEO:MODEL);});
+        cancel.setOnClickListener(v->{cancelled=true;LocalVideo session=active;if(session!=null)session.cancel();status.setText("正在取消…");});
+        summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(false);
+    }
+    private void busy(boolean running){
+        choose.setText(model.exists()?"选择视频并分析":"导入本地模型");choose.setVisibility(running?View.GONE:View.VISIBLE);
+        cancel.setVisibility(running?View.VISIBLE:View.GONE);
+        if(running)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    private void install(Uri uri)throws Exception{
+        File tmp=new File(getFilesDir(),"model.part");MessageDigest sha=MessageDigest.getInstance("SHA-256");
+        try{
+            try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){
+                byte[] buf=new byte[65536];int n,total=0;
+                while((n=in.read(buf))!=-1){if(cancelled)throw new InterruptedException();total+=n;
+                    if(total>5318183)throw new IOException("文件过大，请选择配套模型");sha.update(buf,0,n);out.write(buf,0,n);}
+            }
+            StringBuilder digest=new StringBuilder();for(byte b:sha.digest())digest.append(String.format(Locale.ROOT,"%02x",b&255));
+            if(!digest.toString().equals("ed84f90682b981ecd21793fb7a0f3620e92e40f27e579e7c0206350386ce0fd5"))throw new IOException("模型校验失败，请选择配套的 BlurBall.onnx");
+            if(!tmp.renameTo(model))throw new IOException("保存模型失败");
+        }finally{tmp.delete();}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent intent){
+        super.onActivityResult(request,result,intent);if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
+        Uri uri=intent.getData();cancelled=false;busy(true);stopAt=-1;player.removeCallbacks(stopClip);player.stopPlayback();player.setVisibility(View.GONE);
+        list.setAdapter(null);summary.setText("");progress.setProgress(0);status.setText(request==MODEL?"正在校验模型…":"正在启动本地引擎…");
+        jobs.execute(()->{
+            try{
+                if(request==MODEL){install(uri);runOnUiThread(()->status.setText("模型已就绪。请选择横屏 720p 或 1080p 短片。"));return;}
+                try(ParcelFileDescriptor file=getContentResolver().openFileDescriptor(uri,"r");
+                    LocalVideo session=new LocalVideo(getApplicationInfo().nativeLibraryDir+"/libonnxruntime.so",model.getAbsolutePath())){
+                    active=session;if(cancelled)throw new InterruptedException();
+                    byte[] data=session.analyze(file.getFileDescriptor(),(pts,duration)->runOnUiThread(()->{
+                        if(cancelled)return;int value=(int)Math.min(999,pts*1000.0/Math.max(1,duration));progress.setProgress(value);status.setText("分析中  "+value/10+"%   ·   "+clock(pts/1e6)+" / "+clock(duration/1e6));}));
+                    JSONObject doc=new JSONObject(new String(data,StandardCharsets.UTF_8));JSONArray rallies=doc.getJSONArray("rallies");
+                    int[] starts=new int[rallies.length()],ends=new int[rallies.length()];List<String> labels=new ArrayList<>();
+                    for(int i=0;i<starts.length;i++){JSONObject r=rallies.getJSONObject(i);double a=r.getDouble("start"),b=r.getDouble("end");starts[i]=(int)(1000*a);ends[i]=(int)(1000*b);labels.add(String.format(Locale.ROOT,"%02d     %s — %s       %.1f 秒",i+1,clock(a),clock(b),b-a));}
+                    runOnUiThread(()->{
+                        if(isDestroyed()||cancelled)return;progress.setProgress(1000);status.setText("分析完成  ·  "+doc.optInt("sampled_frames")+" 帧");
+                        summary.setText(labels.isEmpty()?"没有识别到回合":"识别到 "+labels.size()+" 个回合，点选回看");
+                        player.setVisibility(View.VISIBLE);player.setVideoURI(uri);player.setOnPreparedListener(mp->player.seekTo(1));
+                        list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels));
+                        list.setOnItemClickListener((p,v,i,id)->{player.removeCallbacks(stopClip);stopAt=ends[i];player.seekTo(starts[i]);player.start();player.post(stopClip);});
+                    });
+                }
+            }catch(Exception|LinkageError e){runOnUiThread(()->status.setText("处理失败："+e.getMessage()));}
+            finally{active=null;runOnUiThread(()->{if(cancelled)status.setText("已取消");busy(false);});}
+        });
+    }
+    private static String clock(double sec){return String.format(Locale.ROOT,"%02d:%02d",(int)sec/60,(int)sec%60);}
+    @Override public void onDestroy(){cancelled=true;jobs.shutdownNow();player.removeCallbacks(stopClip);player.stopPlayback();super.onDestroy();}
+}

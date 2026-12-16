@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+tools=$sdk/build-tools/35.0.0
+api=$sdk/platforms/android-35/android.jar
+out=$PWD/build/mobile
+app=$PWD/engine/android/trial
+mkdir -p "$out" build/release
+apk=$PWD/build/release/RallyCut-trial-arm64.apk
+stage=$(mktemp -d "$out/trial.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir -p "$stage"/{lib/arm64-v8a,res/drawable,assets,classes}
+unzip -q "$out/android/rallycut.aar" -d "$stage/sdk"
+cp "$stage/sdk/jni/arm64-v8a/librallycut_jni.so" "$stage/lib/arm64-v8a/"
+cp "$out/libonnxruntime.so" "$stage/lib/arm64-v8a/"
+cp "$out/ort-LICENSE" "$out/ort-ThirdPartyNotices.txt" "$stage/assets/"
+cp build/appicon.png "$stage/res/drawable/icon.png"
+cd "$stage"
+echo '999ecfdb5b5a13e4097487773b6d71ce8a075408a237daab072e8f5e817bd78e  lib/arm64-v8a/libonnxruntime.so' | shasum -a 256 -c -
+"$tools/aapt2" compile --dir res -o resources.zip
+"$tools/aapt2" link -I "$api" -A assets --manifest "$app/AndroidManifest.xml" -o app.apk resources.zip
+javac --release 17 -classpath "$api:sdk/classes.jar" -d classes "$app/MainActivity.java"
+jar cf app.jar -C classes .
+"$tools/d8" --lib "$api" --min-api 24 --output . app.jar sdk/classes.jar
+zip -q app.apk classes.dex lib/arm64-v8a/*.so
+"$tools/zipalign" -f 4 app.apk aligned.apk
+key=$out/trial.jks
+if [[ ! -e $key ]]; then
+  (umask 077; keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias trial -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=RallyCut Local Trial')
+fi
+"$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out signed.apk aligned.apk
+"$tools/apksigner" verify --verbose signed.apk
+mv signed.apk "$apk"
+shasum -a 256 "$apk"

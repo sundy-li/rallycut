@@ -6,6 +6,10 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 39 Android 试用 APK（基线 `2ec980c`）
+
+`scripts/build-android-trial.sh` 使用已构建的 AAR、本地 ORT 1.22.0 ARM64 库和对应许可声明构建试用包。模型单独导入并校验 SHA-256。Android 35 ARM64 模拟器签名安装、系统选择器导入模型、选择公开 demo 转码短片（8 秒、640×360）后显示 237 分析帧、2 个回合；未验证真机、回看边界或导出。首次 APK 验收，无可比速度基线，不计 FPS 收益。
+
 ### 38 Android SDK AAR 与模拟器（基线 `7b3ccb5`）
 
 `bash scripts/build-mobile.sh android` 打包 ARM64 AAR，不含模型、ORT 或 Python。`scripts/test-android.sh` 在本机 Android 35 ARM64 模拟器从 AAR 提取类和 JNI，用 D8 + app_process 运行 MediaCodec → Rust → ORT CPU 1.22.0。公开 demo 前 3 秒转为 640×360，第一轮在首次进度取消，第二轮得到 87 分析帧、38 检测帧、12 次进度，独立计划请求返回一个片段。首次跑通，未做同口径速度 A/B，不报告 FPS 增益。不是手机实测、Gradle APK 验收或六片回归。接口及限制见 `engine/android/README.md`。
