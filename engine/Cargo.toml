@@ -8,6 +8,11 @@ edition = "2021"
 publish = false
 default-run = "rallycut-decode-bench"
 
+[lib]
+name = "shot_probe"
+path = "src/shot.rs"
+crate-type = ["cdylib", "rlib"]
+
 [features]
 coreml = ["dep:cc"]
 

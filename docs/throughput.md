@@ -6,6 +6,18 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 21 切镜候选 Rust 快速路径（基线 `bf89d6b`，独立模块）
+
+M5 Max，`cargo build --manifest-path engine/Cargo.toml --lib --release --locked`；`.venv/bin/python scripts/benchmark_shots.py --video "$VIDEO" --fraction 1/10`（另测 1/5，demo 用 1）。同一 OpenCV BGR 帧交替先后调用，单轮累计 ms。候选列另在热缓存复算所有帧；监视器列为生产 `ShotMonitor(geometry=False).push` → 仅替换缩略图和候选判断，含 ctypes、时间门限和按需 Python 运动复核，不含解码、安装测试替身、球桌或模型。两列不可相加或相减。
+
+|样本 / 解码帧|候选 Python → Rust|节省 ms|监视器 Python → 混合|节省 ms|
+|---|---:|---:|---:|---:|
+|demo 882|12.532 → 3.067|9.465 (75.53%)|18.293 → 5.603|12.690 (69.37%)|
+|0041 前 1/10 4394|102.635 → 20.672|81.963 (79.86%)|278.904 → 50.584|228.320 (81.86%)|
+|0041 前 1/5 8788|168.648 → 36.313|132.335 (78.47%)|372.684 → 74.301|298.383 (80.06%)|
+
+32×18 灰度逐像素、候选标志、否决计数、逐帧快照一致。demo 第 148、514 帧切镜；0041 两段均无候选，不能证明召回。合成纹理平移被否决一次，随后 3 s 硬切保留。仅支持宽为 64、高为 36 的整数倍的紧密 BGR，其他布局明确报错；直方图用计数直接求系数，阈值极近处未证明等价。保留实验，未接入第 20 项，尚无原生运动补偿或整条路径加速结论。
+
 ### 20 Rust 双缓冲接入取峰（基线 `2cb929c`）
 
 M5 Max，`cargo build --manifest-path engine/Cargo.toml --release --locked --features coreml` 后 `.venv/bin/python scripts/benchmark_heatmaps.py --points --video "$VIDEO" --fraction 1/10`（另测 1/5，demo 用 1）。A = Python 子进程前向 + 生产 postprocess，B = 原 Rust parallel 止于热图，C = Rust points 在同一模型线程取峰并收集有效帧坐标。沿用 17 的 16/4 线程、切点重放、计时边界和 ABC/CBA 两次平均；不计 JSON 序列化、模型装卸、切镜计算、跟踪与回合。A→C 是同输出路径对比；B→C 是增加工作量的墙钟差，不是取峰 CPU 时间。
