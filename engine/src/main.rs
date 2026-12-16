@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::time::Instant;
 
 mod affine;
+mod batch;
 mod pool;
 
 fn rgb_chw(bgr: &[u8], out: &mut [u8]) {
@@ -33,7 +34,7 @@ fn main() -> Result<()> {
     let limit: f64 = args.next().context("expected seconds")?.parse()?;
     let mode = args
         .next()
-        .context("expected decode, bgr, small, affine or chw")?;
+        .context("expected decode, bgr, small, affine, chw or batch")?;
     let threads: usize = args.next().context("expected thread count")?.parse()?;
     let mut audit = false;
     let mut workers = 0usize;
@@ -44,7 +45,15 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let resize = matches!(mode.as_str(), "affine" | "chw");
+    let batching = mode == "batch";
+    let cuts: Vec<usize> = if batching {
+        serde_json::from_reader(std::io::stdin().lock())
+            .context("batch expects JSON cut indices on stdin")?
+    } else {
+        vec![]
+    };
+    ensure!(cuts.windows(2).all(|p| p[0] < p[1]), "unordered cuts");
+    let resize = batching || matches!(mode.as_str(), "affine" | "chw");
     ensure!(
         workers == 0 || mode == "bgr" || resize,
         "workers require full BGR conversion"
@@ -69,7 +78,7 @@ fn main() -> Result<()> {
     let mut decoder = context.decoder().video()?;
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
-        "decode" | "bgr" | "affine" | "chw" => (w, h),
+        "decode" | "bgr" | "affine" | "chw" | "batch" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -102,7 +111,15 @@ fn main() -> Result<()> {
     let mut completed = 0;
     let mut transform = resize.then(|| affine::Affine::new(w, h));
     let mut affine_seconds = 0.;
-    let mut chw = (mode == "chw").then(|| vec![0; 3 * affine::WIDTH * affine::HEIGHT]);
+    let mut batch = batching.then(batch::Batch::new);
+    let mut batches = vec![];
+    let mut batch_seconds = 0.;
+    let mut emit = |ids: &[usize], data: &[u8]| {
+        std::hint::black_box(data);
+        let hash = audit.then(|| format!("{:x}", Sha256::digest(data)));
+        batches.push((ids.to_vec(), hash));
+    };
+    let mut chw = (mode == "chw" || batching).then(|| vec![0; 3 * affine::WIDTH * affine::HEIGHT]);
     let mut chw_seconds = 0.;
     let mut consume = |output: &Video, seconds: f64| {
         completed += 1;
@@ -120,7 +137,12 @@ fn main() -> Result<()> {
             } else {
                 pixels
             };
-            if audit {
+            if let Some(batch) = &mut batch {
+                let start = Instant::now();
+                let index = completed - 1;
+                batch.push(index, cuts.binary_search(&index).is_ok(), pixels, &mut emit);
+                batch_seconds += start.elapsed().as_secs_f64();
+            } else if audit {
                 hashes.push(format!("{:x}", Sha256::digest(pixels)));
             }
         } else if audit {
@@ -181,12 +203,19 @@ fn main() -> Result<()> {
         }
     }
     ensure!(mode == "decode" || completed == pts.len(), "lost output");
+    ensure!(
+        cuts.last().is_none_or(|&i| i < completed),
+        "cut outside video"
+    );
+    if let Some(batch) = &mut batch {
+        batch.flush(&mut emit);
+    }
     let seconds = start.elapsed().as_secs_f64();
     ensure!(!pts.is_empty(), "no frames");
     println!(
         "{}",
         json!({"seconds":seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
-        "workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
+        "batches":batches,"batch_seconds":batch_seconds,"workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())
 }
