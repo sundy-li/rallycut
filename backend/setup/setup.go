@@ -131,6 +131,16 @@ func (p *Provisioner) Status() State {
 }
 
 func (p *Provisioner) inspectRuntime(ctx context.Context) (string, []CheckItem) {
+	if analysis.Standalone() {
+		media := commandWorks(ctx, p.mediaBinary("ffmpeg"), "-version") && commandWorks(ctx, p.mediaBinary("ffprobe"), "-version")
+		verify := CheckItem{ID: "verify", Label: "Rust / Core ML 本地前向自检"}
+		if err := analysis.VerifyStandalone(ctx, p.options.DataDir); err != nil {
+			verify.Detail = err.Error()
+		} else {
+			verify.Ready = true
+		}
+		return "", []CheckItem{{ID: "media", Label: "视频处理工具 FFmpeg / FFprobe", Ready: media}, verify}
+	}
 	python := analysis.Python(p.options.DataDir)
 	root := p.expandedRoot()
 	if root != "" {
@@ -257,6 +267,9 @@ func (p *Provisioner) Detect(ctx context.Context) {
 			}
 			p.state.Network = false
 		}
+		if analysis.Standalone() {
+			p.state = State{State: "failed", Step: "verify", Message: "独立模式仅使用本地 Rust 引擎、已验证模型和 FFmpeg", Error: checkDetail(checks, "verify"), Checks: checks, Platform: platformName()}
+		}
 		if allReady(checks) && ctx.Err() == nil {
 			p.state = State{State: "ready", Step: "ready", Message: "运行环境已就绪", Platform: platformName(), Checks: checks, Python: python, Progress: 1}
 		}
@@ -299,6 +312,10 @@ func (p *Provisioner) emit(state State) {
 
 // Start only runs after explicit consent. Repeated clicks never start a second job.
 func (p *Provisioner) Start(parent context.Context) {
+	if analysis.Standalone() {
+		p.Detect(parent)
+		return
+	}
 	p.mu.Lock()
 	if p.running || p.state.State == "ready" {
 		p.mu.Unlock()

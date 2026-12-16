@@ -79,8 +79,16 @@ func CacheKey(fingerprint, backend string) string {
 // searches (data dir and working directory).
 func BackendIdentity(dataDir string) string {
 	hash := sha256.New()
-	for _, key := range []string{"RALLYCUT_RUNTIME", "RALLYCUT_COREML_MODEL", "RALLYCUT_ONNX_MODEL", "RALLYCUT_INFERENCE_DEVICE"} {
+	for _, key := range []string{"RALLYCUT_RUNTIME", "RALLYCUT_COREML_MODEL", "RALLYCUT_ONNX_MODEL", "RALLYCUT_INFERENCE_DEVICE", "RALLYCUT_BRIDGE_GAP"} {
 		fmt.Fprintf(hash, "%s=%s\n", key, os.Getenv(key))
+	}
+	if Standalone() {
+		if _, model, err := StandaloneFiles(dataDir); err == nil {
+			meta, _ := os.ReadFile(model + ".json")
+			fmt.Fprintf(hash, "direct-v1:%x\n", sha256.Sum256(meta))
+		} else {
+			fmt.Fprintln(hash, "invalid-native-model")
+		}
 	}
 	if engine := nativeEngine(dataDir); engine != "" {
 		fmt.Fprintf(hash, "rust-stream-v2:%q:%q\n", engine, os.Getenv("RALLYCUT_DECODER"))
@@ -169,6 +177,18 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 	data, _ := json.Marshal(req)
 	cmd := childproc.CommandContext(ctx, python, "-u", worker)
 	env, native := workerEnvironment(v, model)
+	if Standalone() && model == Model {
+		if !nativeInput(v) {
+			return nil, fmt.Errorf("Rust 独立模式不支持该视频的编码、尺寸或旋转")
+		}
+		engine, packagePath, err := StandaloneFiles(os.Getenv("RALLYCUT_DATA_DIR"))
+		if err != nil {
+			return nil, err
+		}
+		cmd = childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", "4")
+		env = append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath)
+		native = true
+	}
 	if native {
 		configureWorker(cmd)
 	}
@@ -181,7 +201,7 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("Python 启动失败: %w", err)
+		return nil, fmt.Errorf("分析进程启动失败: %w", err)
 	}
 	result, parseErr := parseObserved(stdout, req.JobID, v.Duration, progress, performance, partial)
 	if parseErr == nil && result.Model != model {

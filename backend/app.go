@@ -85,8 +85,12 @@ func (a *App) Startup(ctx context.Context) {
 		a.logFile = f
 		a.log = slog.New(slog.NewJSONHandler(f, nil))
 	}
-	a.worker, err = vision.Install(filepath.Join(a.dataDir, "workers", analysis.Model+"-"+vision.Digest()[:16]))
-	a.python = analysis.Python(a.dataDir)
+	if analysis.Standalone() {
+		a.worker, _, _ = analysis.StandaloneFiles(a.dataDir)
+	} else {
+		a.worker, err = vision.Install(filepath.Join(a.dataDir, "workers", analysis.Model+"-"+vision.Digest()[:16]))
+		a.python = analysis.Python(a.dataDir)
+	}
 	if err != nil {
 		a.initError = err.Error()
 		return
@@ -96,7 +100,7 @@ func (a *App) Startup(ctx context.Context) {
 		Worker:  a.worker,
 		Log:     a.log,
 		Emit: func(state setupenv.State) {
-			if state.State == "ready" && state.Python != "" {
+			if state.State == "ready" && (state.Python != "" || analysis.Standalone()) {
 				a.mu.Lock()
 				a.python = state.Python
 				a.visionReady = true
@@ -193,7 +197,7 @@ func (a *App) RefreshDependencies() State {
 }
 
 func (a *App) ready() error {
-	if a.ctx == nil || a.dataDir == "" || a.worker == "" {
+	if a.ctx == nil || a.dataDir == "" || (a.worker == "" && !analysis.Standalone()) {
 		return fmt.Errorf("应用尚未初始化")
 	}
 	if a.setup == nil || a.setup.Status().State != "ready" {

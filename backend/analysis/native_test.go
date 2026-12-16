@@ -54,14 +54,24 @@ func TestNativeEmbeddedWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("RALLYCUT_COREML_MODEL", filepath.Join(root, "models/derived/BlurBall.mlpackage"))
-	worker, err := vision.Install(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	var worker string
+	if !Standalone() {
+		var err error
+		worker, err = vision.Install(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	v := project.Video{Path: filepath.Join(root, "site/public/media/rallycut-demo.mp4"), Duration: 29.439, HasAudio: true, Width: 1280, Height: 720, Codec: "h264"}
 	python := filepath.Join(root, ".venv/bin/python")
+	if Standalone() {
+		python = filepath.Join(t.TempDir(), "no-python")
+		if err := VerifyStandalone(ctx, os.Getenv("RALLYCUT_DATA_DIR")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var updates int
 	result, err := RunStreaming(ctx, python, worker, v, func(float64, string) {}, nil, func(s Stream) { updates++ })
 	if err != nil {
