@@ -11,7 +11,7 @@ import android.view.WindowManager;
 import android.widget.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import android.app.AlertDialog;
 import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
@@ -23,7 +23,9 @@ public final class MainActivity extends Activity {
     private volatile boolean cancelled;
     private volatile LocalVideo active;
     private File model;
-    private Button choose, cancel;
+    private Button choose, cancel, download;
+    private boolean ready;
+    private String runtime(){return getApplicationInfo().nativeLibraryDir+"/libonnxruntime.so";}
     private ProgressBar progress;
     private TextView status, summary;
     private ListView list;
@@ -92,31 +94,57 @@ public final class MainActivity extends Activity {
         player=new VideoView(this);root.addView(player,-1,dp(178));player.setVisibility(View.GONE);
         player.setOnClickListener(v->{if(player.isPlaying())player.pause();else player.start();});
         player.setOnErrorListener((mp,a,b)->{status.setText("此视频无法回放，请尝试 H.264 MP4");return true;});
-        status=text(root,model.exists()?"请选择横屏 720p 或 1080p 视频，建议先试短片。":"首次使用，请导入 BlurBall.onnx 模型。只需导入一次。",16,0xfff3f7f6);
+        status=text(root,"正在检查本机模型…",16,0xfff3f7f6);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);root.addView(progress,-1,dp(22));
-        choose=button(root,"",MINT);cancel=button(root,"取消分析",0xffffbc96);
-        choose.setOnClickListener(v->{boolean ready=model.exists();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ready?"video/*":"*/*"),ready?VIDEO:MODEL);});
+        download=button(root,"从 HTTPS 链接下载模型",MINT);
+        download.setOnClickListener(v->promptDownload());
+        choose=button(root,"",0xffb5d5ca);cancel=button(root,"取消",0xffffbc96);
+        choose.setOnClickListener(v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ready?"video/*":"*/*"),ready?VIDEO:MODEL);});
         cancel.setOnClickListener(v->{cancelled=true;LocalVideo session=active;if(session!=null)session.cancel();status.setText("正在取消…");});
-        summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(false);
+        summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(true);cancel.setVisibility(View.GONE);
+        jobs.execute(()->{
+            int code=model.isFile()?LocalVideo.verifyModel(runtime(),model.getAbsolutePath()):-1;
+            runOnUiThread(()->{ready=code==0;busy(false);status.setText(ready?"请选择横屏 720p 或 1080p 短片。":code==-2?"模型前向自检失败":"请选择配套的 BlurBall.onnx，或使用你有权访问的 HTTPS 直链。");});
+        });
     }
     private void busy(boolean running){
-        choose.setText(model.exists()?"选择视频并分析":"导入本地模型");choose.setVisibility(running?View.GONE:View.VISIBLE);
+        download.setVisibility(!running&&!ready?View.VISIBLE:View.GONE);
+        choose.setText(ready?"选择视频并分析":"导入本地模型");choose.setVisibility(running?View.GONE:View.VISIBLE);
         cancel.setVisibility(running?View.VISIBLE:View.GONE);
         if(running)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
-    private void install(Uri uri)throws Exception{
-        File tmp=new File(getFilesDir(),"model.part");MessageDigest sha=MessageDigest.getInstance("SHA-256");
+    private void promptDownload(){
+        EditText input=new EditText(this);input.setSingleLine();input.setHint("https://…/BlurBall.onnx");
+        new AlertDialog.Builder(this).setTitle("下载模型 · 5.1 MiB").setMessage("仅本次连接你提供的地址及其 HTTPS 重定向。视频不会上传。")
+            .setView(input).setNegativeButton("取消",null).setPositiveButton("开始下载",(d,i)->{
+                try{java.net.URL url=ModelStore.checked(input.getText().toString().trim());
+                    cancelled=false;busy(true);progress.setProgress(0);jobs.execute(()->{
+                        try{install(null,url);}catch(Exception e){runOnUiThread(()->status.setText(cancelled?"已取消，可重新输入链接续传":"下载未完成："+e.getMessage()));}
+                        finally{runOnUiThread(()->busy(false));}
+                    });
+                }catch(IOException e){status.setText("请输入有效的 HTTPS 模型直链");}
+            }).show();
+    }
+    private void install(Uri uri,java.net.URL url)throws Exception{
+        synchronized(ModelStore.class){
+            if(cancelled)throw new InterruptedException();
+            installExclusive(uri,url);
+        }
+    }
+    private void installExclusive(Uri uri,java.net.URL url)throws Exception{
+        File part=new File(getFilesDir(),url==null?"import.part":"onnx-ed84f906.part");
+        ModelStore.Listener listener=bytes->{
+            if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException();
+            runOnUiThread(()->{progress.setProgress((int)Math.min(990,bytes*1000L/ModelStore.SIZE));
+                status.setText(bytes==ModelStore.SIZE?"正在校验模型并测试推理…":(url==null?"导入":"下载")+"  "+bytes/1024+" / "+ModelStore.SIZE/1024+" KiB");});
+        };
         try{
-            try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){
-                byte[] buf=new byte[65536];int n,total=0;
-                while((n=in.read(buf))!=-1){if(cancelled)throw new InterruptedException();total+=n;
-                    if(total>5318183)throw new IOException("文件过大，请选择配套模型");sha.update(buf,0,n);out.write(buf,0,n);}
-            }
-            StringBuilder digest=new StringBuilder();for(byte b:sha.digest())digest.append(String.format(Locale.ROOT,"%02x",b&255));
-            if(!digest.toString().equals("ed84f90682b981ecd21793fb7a0f3620e92e40f27e579e7c0206350386ce0fd5"))throw new IOException("模型校验失败，请选择配套的 BlurBall.onnx");
-            if(!tmp.renameTo(model))throw new IOException("保存模型失败");
-        }finally{tmp.delete();}
+            if(url!=null)new ModelStore().download(url,part,listener);
+            else try(InputStream in=getContentResolver().openInputStream(uri)){ModelStore.copy(in,part,0,listener);}
+            ModelStore.publish(part,model,runtime(),listener);
+            runOnUiThread(()->{ready=true;progress.setProgress(1000);status.setText("模型已就绪。请选择横屏 720p 或 1080p 短片。");});
+        }finally{if(url==null)part.delete();}
     }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
@@ -124,9 +152,9 @@ public final class MainActivity extends Activity {
         list.setOnItemClickListener(null);list.setAdapter(null);summary.setText("");progress.setProgress(0);status.setText(request==MODEL?"正在校验模型…":"正在准备模型和音频…");
         jobs.execute(()->{
             try{
-                if(request==MODEL){install(uri);runOnUiThread(()->status.setText("模型已就绪。请选择横屏 720p 或 1080p 短片。"));return;}
+                if(request==MODEL){install(uri,null);return;}
                 try(ParcelFileDescriptor file=getContentResolver().openFileDescriptor(uri,"r");
-                    LocalVideo session=new LocalVideo(getApplicationInfo().nativeLibraryDir+"/libonnxruntime.so",model.getAbsolutePath())){
+                    LocalVideo session=new LocalVideo(runtime(),model.getAbsolutePath())){
                     active=session;if(cancelled)throw new InterruptedException();
                     byte[] data=session.analyze(file.getFileDescriptor(),(pts,duration)->{
                         byte[] snapshot=session.preview();

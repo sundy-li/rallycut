@@ -15,6 +15,10 @@ import java.nio.charset.StandardCharsets;
 /** One local analysis on a worker thread. No URI/network permission or global session. */
 public final class LocalVideo implements AutoCloseable {
     static { System.loadLibrary("rallycut_jni"); }
+    private static native int verify(byte[] runtime, byte[] model);
+    public static int verifyModel(String runtime, String model) {
+        return verify(runtime == null ? null : runtime.getBytes(StandardCharsets.UTF_8), model.getBytes(StandardCharsets.UTF_8));
+    }
     private static native long open(byte[] runtime, byte[] model);
     private static native int frame(long handle, double pts, int w, int h, int left, int top, boolean hd,
             ByteBuffer y, int ys, int yp, ByteBuffer u, int us, int up, ByteBuffer v, int vs, int vp);

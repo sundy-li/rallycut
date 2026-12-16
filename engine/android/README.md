@@ -22,6 +22,10 @@ LocalVideo(runtime.absolutePath, model.absolutePath).use { engine ->
 
 当前支持无旋转、固定分辨率、宽为 128 倍数且高为 72 倍数的有限范围 BT.601/709 YUV420 视频。MediaCodec 由系统选取，未保证硬解；推理为 ORT CPU；先用 MediaCodec 提取首条可选音轨，按 PCM16 时间戳送入共享 Rust 冲击检测，结果 `audio_impacts` 为音频冲击数，不等于击球数。无音轨或解码失败时仅使用视觉证据，不输出此字段。仅分析本地文件，不请求网络权限。
 
+## 试用 APK 的模型准备
+
+AAR 不请求网络权限。0.3.0 试用 APK 单独声明 INTERNET，只在用户确认下载后请求其提供的 HTTPS 直链及 HTTPS 重定向。未配置默认 ONNX 下载源，不使用原始 PyTorch 权重链接。仅支持配套模型，下载与导入均调用 `LocalVideo.verifyModel` 做固定哈希及前向自检。取消后可重新输入链接续传；不要将私有链接提交到仓库。已有模型启动时本地检查，无联网请求。
+
 ## 模拟器测试
 
 使用独立的本机 ARM64 模拟器。以下命令从构建好的 AAR 提取 JNI 和类，使用 D8 与 `app_process` 运行，测试后清理模拟器临时目录。不安装应用、不使用用户视频。

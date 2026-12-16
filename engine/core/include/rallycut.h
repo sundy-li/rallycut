@@ -20,6 +20,8 @@ int32_t rc_session_push(RcSession *session, double pts, const double *points, si
 typedef int32_t (*RcPredict)(void *, float *, int32_t, float *);
 #ifdef RC_WITH_ORT
 // Host-verified absolute paths, UTF-8. CPU provider, one window per call.
+// Pinned BlurBall ONNX: 0 OK, -1 invalid file, -2 forward failed. NULL library skips forward.
+int32_t rc_ort_verify(const char *runtime_library, const char *model);
 void *rc_ort_open(const char *runtime_library, const char *model);
 int32_t rc_ort_predict(void *, float *, int32_t, float *);
 void rc_ort_close(void *);

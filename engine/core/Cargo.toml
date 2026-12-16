@@ -9,6 +9,7 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
 anyhow = "1"
+sha2 = "0.10"
 rustfft = "6.4.1"
 hound = "3.5.1"
 realfft = "3.5.0"

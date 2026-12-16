@@ -7,6 +7,16 @@
 typedef struct { RcSession *session; void *model; } Video;
 #define FN(name) Java_org_rallycut_engine_LocalVideo_##name
 
+JNIEXPORT jint JNICALL FN(verify)(JNIEnv *e,jclass cls,jbyteArray library,jbyteArray model) {
+    if (!model) return -1;
+    jsize n=library?(*e)->GetArrayLength(e,library):0,m=(*e)->GetArrayLength(e,model);
+    if (n>4096 || m<=0 || m>4096) return -1;
+    char a[4097]={0}, b[4097]={0};
+    if (library) (*e)->GetByteArrayRegion(e,library,0,n,(jbyte*)a);
+    (*e)->GetByteArrayRegion(e,model,0,m,(jbyte*)b);
+    if ((*e)->ExceptionCheck(e)) return -1;
+    return rc_ort_verify(library?a:NULL,b);
+}
 JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteArray model) {
     if (!library || !model) return 0;
     jsize n=(*e)->GetArrayLength(e,library),m=(*e)->GetArrayLength(e,model);

@@ -7,6 +7,10 @@ import org.json.JSONObject;
 public final class Smoke {
     public static void main(String[] args) throws Exception {
         String dir = args[0] + "/";
+        if (LocalVideo.verifyModel(null,dir+"sample.mp4") != -1 ||
+            LocalVideo.verifyModel(dir+"libonnxruntime.so",dir+"model.onnx") != 0)
+            throw new AssertionError("Model verification failed");
+        System.out.println("model verification passed");
         for (boolean cancel : new boolean[]{true, false}) {
             try (LocalVideo engine = new LocalVideo(dir + "libonnxruntime.so", dir + "model.onnx");
                  FileInputStream file = new FileInputStream(dir + "sample.mp4")) {

@@ -20,7 +20,7 @@ cd "$stage"
 echo '999ecfdb5b5a13e4097487773b6d71ce8a075408a237daab072e8f5e817bd78e  lib/arm64-v8a/libonnxruntime.so' | shasum -a 256 -c -
 "$tools/aapt2" compile --dir res -o resources.zip
 "$tools/aapt2" link -I "$api" -A assets --manifest "$app/AndroidManifest.xml" -o app.apk resources.zip
-javac --release 17 -classpath "$api:sdk/classes.jar" -d classes "$app/MainActivity.java"
+javac --release 17 -classpath "$api:sdk/classes.jar" -d classes "$app/MainActivity.java" "$app/ModelStore.java"
 jar cf app.jar -C classes .
 "$tools/d8" --lib "$api" --min-api 24 --output . app.jar sdk/classes.jar
 zip -q app.apk classes.dex lib/arm64-v8a/*.so
