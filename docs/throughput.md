@@ -6,6 +6,10 @@
 
 以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
 
+### 35 侧视球网像素提取（基线 `fc65cbb`）
+
+`engine/core/src/{lines,net}.rs` 从 960×540 BGR 和可信侧视框提取双暗柱。构建 `cargo build -p rallycut-core --example net_probe --release --locked` 后用 `scripts/check_net_pixels.py` 对照：100 组合成柱宽全部一致（76 正例）；0041、0043 各前 360 帧每 12 帧抽样，参考侧视框 30+29 个，全部一致但均无网区，不能证明真实正例。Core 19 项和严格 Clippy 通过。采用为共享模块，框仍由参考检测提供，未切换生产路径，不计整片耗时、FPS 和准确率收益。
+
 ### 34 共享桌面与球网投票（基线 `641c3b5`）
 
 `engine/core/src/geometry.rs` 迁移同镜头多时刻聚类、竞争桌面拒绝和球网中位数。`.venv/bin/python scripts/check_geometry_vote.py` 固定种子合成 1000 个候选窗口，与参考逐字段一致（507 接受、493 拒绝）。Core 18 项测试和严格 Clippy 通过。采用为共享模块，尚未接入像素候选提取，不改变桌面默认路径；没有真实视频前后耗时、FPS 或 F1 收益。

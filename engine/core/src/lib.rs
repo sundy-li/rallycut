@@ -6,7 +6,9 @@ pub mod batch;
 mod ffi;
 mod frames;
 pub mod geometry;
+mod lines;
 mod motion;
+pub mod net;
 #[cfg(feature = "ort")]
 pub mod onnx;
 #[cfg(feature = "ort")]
