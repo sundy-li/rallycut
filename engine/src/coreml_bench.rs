@@ -1,3 +1,5 @@
+// Link the package library carrying build.rs native Core ML link directives.
+use shot_probe as _;
 mod native;
 use anyhow::{ensure, Context, Result};
 use native::{Model, INPUT, OUTPUT};

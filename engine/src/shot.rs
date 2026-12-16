@@ -1,5 +1,7 @@
 //! Benchmark fast path for exact 64x36 strided BGR samples. A candidate
 //! still needs the motion veto and timestamp gate in ShotMonitor.
+mod motion;
+pub use motion::Monitor;
 const N: usize = 32 * 18;
 type Thumb = [u8; N];
 fn gray(p: &[u8]) -> u32 {

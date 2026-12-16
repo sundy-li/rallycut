@@ -51,13 +51,14 @@ fn main() -> Result<()> {
             workers = arg.parse()?;
         }
     }
-    let inference = matches!(mode.as_str(), "serial" | "parallel" | "points");
+    let autonomous = mode == "autonomous";
+    let inference = autonomous || matches!(mode.as_str(), "serial" | "parallel" | "points");
     ensure!(
         !inference || cfg!(feature = "coreml"),
         "requires --features coreml"
     );
     let batching = inference || matches!(mode.as_str(), "batch" | "fp32");
-    let cuts: Vec<usize> = if batching {
+    let mut cuts: Vec<usize> = if batching && !autonomous {
         serde_json::from_reader(std::io::stdin().lock())
             .context("batch expects JSON cut indices on stdin")?
     } else {
@@ -100,7 +101,7 @@ fn main() -> Result<()> {
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
         "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
-        | "points" => (w, h),
+        | "points" | "autonomous" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -157,7 +158,11 @@ fn main() -> Result<()> {
             });
             #[cfg(feature = "coreml")]
             if let Some(f) = &mut forward {
-                f.submit(norm, ids.len() / 3, (mode == "points").then_some((w, h)));
+                f.submit(
+                    norm,
+                    ids.len() / 3,
+                    (autonomous || mode == "points").then_some((w, h)),
+                );
                 stopped.set(f.failed);
             }
             hash
@@ -169,7 +174,22 @@ fn main() -> Result<()> {
     };
     let mut chw = (mode == "chw" || batching).then(|| vec![0; 3 * affine::WIDTH * affine::HEIGHT]);
     let mut chw_seconds = 0.;
-    let mut consume = |output: &Video, seconds: f64| {
+    let mut monitor = if autonomous {
+        Some(
+            shot_probe::Monitor::new(w as usize, h as usize)
+                .context("requires width multiple of 128 and height multiple of 72")?,
+        )
+    } else {
+        None
+    };
+    let mut consume = |output: &Video, seconds: f64, times: &[f64]| {
+        if let Some(m) = &mut monitor {
+            let len = w as usize * h as usize * 3;
+            assert_eq!(output.stride(0), w as usize * 3);
+            if m.push(times[completed], &output.data(0)[..len]) {
+                cuts.push(completed);
+            }
+        }
         completed += 1;
         conversion += seconds;
         if let Some(transform) = &mut transform {
@@ -232,11 +252,11 @@ fn main() -> Result<()> {
             if let Some(scaler) = &mut scaler {
                 let before = Instant::now();
                 scaler.run(&frame, &mut output)?;
-                consume(&output, before.elapsed().as_secs_f64());
+                consume(&output, before.elapsed().as_secs_f64(), &pts);
             } else if let Some(pool) = &mut pool {
                 let buffer = if pool.full() {
                     let (ready, seconds) = pool.next()?.context("missing output")?;
-                    consume(&ready, seconds);
+                    consume(&ready, seconds, &pts);
                     ready
                 } else {
                     Video::empty()
@@ -247,7 +267,7 @@ fn main() -> Result<()> {
     }
     if let Some(mut pool) = pool {
         while let Some((ready, seconds)) = pool.next()? {
-            consume(&ready, seconds);
+            consume(&ready, seconds, &pts);
         }
     }
     ensure!(mode == "decode" || completed == pts.len(), "lost output");
@@ -289,7 +309,7 @@ fn main() -> Result<()> {
     ensure!(!pts.is_empty(), "no frames");
     println!(
         "{}",
-        json!({"points":points,"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
+        json!({"cuts":cuts,"vetoes":monitor.map(|m|m.vetoes),"points":points,"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
         "batches":batches,"batch_seconds":batch_seconds-normalize_seconds,"normalize_seconds":normalize_seconds,"workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())

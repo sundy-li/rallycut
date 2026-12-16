@@ -15,8 +15,8 @@ from coreml_model import sidecar_ok
 from coreml_process import ProcessCoreMLBackend
 
 
-def python_path(video, limit, cuts, audit, points=None):
-    run = analysis.DetectionRun(str(video), limit, lambda *_: None)
+def python_path(video, limit, cuts, audit, points=None, autonomous=False):
+    run = analysis.DetectionRun(str(video), limit, lambda *_: None, table_mode='off' if autonomous else 'optional')
     if not isinstance(run.detector.backend, ProcessCoreMLBackend):
         raise RuntimeError('expected Core ML child process')
     ids, hashes, times = [], [], []
@@ -30,7 +30,11 @@ def python_path(video, limit, cuts, audit, points=None):
         times.append(t)
         return shot
 
-    run.monitor.push = replay
+    original = run.monitor.push
+    def observe(t, frame):
+        times.append(t)
+        return original(t, frame)
+    run.monitor.push = observe if autonomous else replay
     pipeline = analysis.run_batches
 
     def collect(batch, maps):
@@ -57,6 +61,7 @@ def main():
     p.add_argument('--video', type=Path, required=True)
     p.add_argument('--fraction', choices=['1/10','1/5','1'], default='1/10')
     group = p.add_mutually_exclusive_group()
+    group.add_argument('--autonomous', action='store_true', help='compare live cut detection with replayed cuts')
     group.add_argument('--points', action='store_true', help='compare Python detections, Rust heatmaps and Rust detections')
     group.add_argument('--python-peak-cost', action='store_true',
                    help='compare Python pipeline with and without production postprocessing')
@@ -94,20 +99,24 @@ def main():
                               delta_seconds=b-a, cost_pct=100*(b/a-1), fps=[frames/a,frames/b])))
         return
     modes = ['python','parallel','points'] if args.points else ['python','serial','parallel']
+    if args.autonomous:
+        modes = ['python', 'points', 'autonomous']
     results = {m: [] for m in modes}
     for audit, order in [(True,modes), (False,modes), (False,modes[::-1])]:
         for mode in order:
             if mode == 'python':
-                points = [] if args.points else None
-                seconds, times, ids, hashes = python_path(video,limit,cuts,audit,points)
+                points = [] if args.points or args.autonomous else None
+                seconds, times, ids, hashes = python_path(video,limit,cuts,audit,points,args.autonomous)
                 if audit:
                     baseline = hashes
             else:
                 cmd = [BIN,video,str(limit),mode,'16','4'] + (['audit'] if audit else [])
-                r = json.loads(subprocess.check_output(cmd,input=json.dumps(cuts).encode()))
+                r = json.loads(subprocess.check_output(cmd,input=b'' if mode == 'autonomous' else json.dumps(cuts).encode()))
+                if mode == 'autonomous' and r['cuts'] != cuts:
+                    raise ValueError(f"native cuts {r['cuts']} != reference {cuts}")
                 seconds, times, hashes = r['seconds'], r['pts'], r['hashes']
                 ids = [indices for indices, _ in r['batches']]
-                points = r['points'] if mode == 'points' else None
+                points = r['points'] if mode in ('points', 'autonomous') else None
             if points is not None:
                 if len(points) != frames:
                     raise ValueError('lost detection frames')
@@ -130,7 +139,7 @@ def main():
     fps = {k:frames/t for k,t in wall.items()}
     changes = {a+'->'+b:dict(delta_seconds=wall[b]-wall[a], saved_pct=100*(1-wall[b]/wall[a]),
                            delta_fps=fps[b]-fps[a], gain_pct=100*(fps[b]/fps[a]-1))
-               for a,b in [(modes[0],modes[1]),(modes[1],modes[2]),(modes[0],modes[2])] if not args.points or b == 'points'}
+               for a,b in [(modes[0],modes[1]),(modes[1],modes[2]),(modes[0],modes[2])] if not (args.points or args.autonomous) or b == modes[-1]}
     print(json.dumps(dict(frames=frames,batches=len(expected),cuts=len(cuts),seconds=wall,fps=fps,changes=changes)))
 
 
