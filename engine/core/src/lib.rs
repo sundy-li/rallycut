@@ -5,6 +5,7 @@ pub mod audio;
 pub mod batch;
 mod ffi;
 mod frames;
+pub mod geometry;
 mod motion;
 #[cfg(feature = "ort")]
 pub mod onnx;

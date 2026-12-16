@@ -32,6 +32,13 @@ fn main() -> Result<()> {
     if path == "--check-model" {
         return forward::check(&std::env::var("RC_BENCH_PACKAGE")?);
     }
+    if path == "--vote-geometry" {
+        use rallycut_core::geometry::{vote, Sample};
+        let windows: Vec<Vec<Sample>> = serde_json::from_reader(std::io::stdin().lock())?;
+        let results: Vec<_> = windows.iter().map(|samples| vote(samples)).collect();
+        serde_json::to_writer(std::io::stdout().lock(), &results)?;
+        return Ok(());
+    }
     if path == "--plan" {
         let request: rallycut_core::plan::Request =
             serde_json::from_reader(std::io::stdin().lock())?;
