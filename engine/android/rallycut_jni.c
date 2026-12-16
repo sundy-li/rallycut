@@ -1,0 +1,49 @@
+#include <jni.h>
+#include <stdlib.h>
+#include <limits.h>
+#define RC_WITH_ORT
+#include "rallycut.h"
+
+typedef struct { RcSession *session; void *model; } Video;
+#define FN(name) Java_org_rallycut_engine_LocalVideo_##name
+
+JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteArray model) {
+    if (!library || !model) return 0;
+    jsize n=(*e)->GetArrayLength(e,library),m=(*e)->GetArrayLength(e,model);
+    if (n<=0 || m<=0 || n>4096 || m>4096) return 0;
+    char a[4097]={0}, b[4097]={0};
+    (*e)->GetByteArrayRegion(e,library,0,n,(jbyte*)a);
+    (*e)->GetByteArrayRegion(e,model,0,m,(jbyte*)b);
+    if ((*e)->ExceptionCheck(e)) return 0;
+    Video *v=calloc(1,sizeof(Video));
+    if (!v) return 0;
+    v->model=rc_ort_open(a,b);
+    if (!v->model) {free(v);return 0;}
+    v->session=rc_session_new();
+    return (jlong)(intptr_t)v;
+}
+JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint w,jint h,jobject pixels,jint stride){
+    Video *v=(Video*)(intptr_t)handle;
+    if (!v || !pixels || w<=0 || h<=0 || stride<=0) return -1;
+    jlong size=(*e)->GetDirectBufferCapacity(e,pixels);
+    if (size<(jlong)stride*h) return -1;
+    return rc_session_bgra(v->session,pts,w,h,(*e)->GetDirectBufferAddress(e,pixels),size,stride,v->model,rc_ort_predict);
+}
+JNIEXPORT jbyteArray JNICALL FN(result)(JNIEnv *e,jclass cls,jlong handle,jint operation,jbyteArray json){
+    Video *v=(Video*)(intptr_t)handle;
+    if (!v || !json) return NULL;
+    jsize n=(*e)->GetArrayLength(e,json);
+    jbyte *src=(*e)->GetByteArrayElements(e,json,NULL);
+    if (!src) return NULL;
+    size_t len=0;
+    const uint8_t *data=rc_session_result(v->session,operation,(const uint8_t*)src,n,&len);
+    (*e)->ReleaseByteArrayElements(e,json,src,JNI_ABORT);
+    if (!data || len>INT_MAX) return NULL;
+    jbyteArray out=(*e)->NewByteArray(e,(jsize)len);
+    if (out) (*e)->SetByteArrayRegion(e,out,0,(jsize)len,(const jbyte*)data);
+    return out;
+}
+JNIEXPORT void JNICALL FN(closeNative)(JNIEnv *e,jclass cls,jlong handle){
+    Video *v=(Video*)(intptr_t)handle;
+    if (v) {rc_session_free(v->session);rc_ort_close(v->model);free(v);}
+}

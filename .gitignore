@@ -2,6 +2,7 @@
 build/bin/
 build/native/
 build/release/
+build/mobile/
 build/skills/
 build/coreml/
 build/*.txt
