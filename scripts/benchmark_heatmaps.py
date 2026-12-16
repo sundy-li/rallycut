@@ -15,7 +15,7 @@ from coreml_model import sidecar_ok
 from coreml_process import ProcessCoreMLBackend
 
 
-def python_path(video, limit, cuts, audit):
+def python_path(video, limit, cuts, audit, points=None):
     run = analysis.DetectionRun(str(video), limit, lambda *_: None)
     if not isinstance(run.detector.backend, ProcessCoreMLBackend):
         raise RuntimeError('expected Core ML child process')
@@ -35,6 +35,10 @@ def python_path(video, limit, cuts, audit):
 
     def collect(batch, maps):
         ids.append([record['frame_index'] for window in batch for record in window])
+        if points is not None:
+            windows = [[record['input'] for record in window] for window in batch]
+            for window in run.detector.postprocess(windows, maps):
+                points.extend(window)
         if audit:
             if not np.isfinite(maps).all():
                 raise ValueError('non-finite Python heatmap')
@@ -52,6 +56,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--video', type=Path, required=True)
     p.add_argument('--fraction', choices=['1/10','1/5','1'], default='1/10')
+    p.add_argument('--python-peak-cost', action='store_true',
+                   help='compare Python pipeline with and without production postprocessing')
     args = p.parse_args()
     package = locate_artifact('coreml')
     if not package or not sidecar_ok(package):
@@ -65,6 +71,26 @@ def main():
     cuts, pts, batches = reference(video, limit)
     expected = [ids for ids, _ in batches]
     frames = sum(map(len, expected))
+    if args.python_peak_cost:
+        elapsed = [[], []]
+        digests = []
+        for enabled in (False, True, True, False):
+            points = [] if enabled else None
+            seconds, times, ids, _ = python_path(video, limit, cuts, False, points)
+            if ids != expected or max(abs(a-b) for a,b in zip(pts,times,strict=True)) > 1e-6:
+                raise ValueError('Python frame coverage changed')
+            elapsed[enabled].append(seconds)
+            if enabled:
+                if len(points) != frames or not all(np.isfinite(row).all() for row in points):
+                    raise ValueError('invalid detection coverage')
+                count = sum(map(len, points))
+                digests.append(hashlib.sha256(json.dumps(points).encode()).hexdigest())
+        if digests[0] != digests[1]:
+            raise ValueError('non-repeatable detections')
+        a, b = (sum(pair)/2 for pair in elapsed)
+        print(json.dumps(dict(frames=frames, points=count, digest=digests[0], seconds=elapsed,
+                              delta_seconds=b-a, cost_pct=100*(b/a-1), fps=[frames/a,frames/b])))
+        return
     modes = ['python','serial','parallel']
     results = {m: [] for m in modes}
     for audit, order in [(True,modes), (False,modes), (False,modes[::-1])]:
