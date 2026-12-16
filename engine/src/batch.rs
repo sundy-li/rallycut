@@ -3,6 +3,35 @@ use crate::affine::{HEIGHT, WIDTH};
 const FRAME: usize = WIDTH * HEIGHT * 3;
 const CAPACITY: usize = 4 * 3;
 
+/// Contiguous N x 9 x H x W. Keep the exact FP32 operation order of
+/// pretrained.normalize_input; reciprocal multiplication can change rounding.
+pub struct Normalizer(Vec<f32>);
+
+impl Normalizer {
+    pub fn new() -> Self {
+        Self(vec![0.0; CAPACITY * FRAME])
+    }
+
+    pub fn apply(&mut self, data: &[u8]) -> &[f32] {
+        const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+        const STD: [f32; 3] = [0.229, 0.224, 0.225];
+        const PLANE: usize = WIDTH * HEIGHT;
+        assert!(!data.is_empty() && data.len().is_multiple_of(3 * FRAME));
+        let out = &mut self.0[..data.len()];
+        for (i, (src, dst)) in data
+            .chunks_exact(PLANE)
+            .zip(out.chunks_exact_mut(PLANE))
+            .enumerate()
+        {
+            let (mean, std) = (MEAN[i % 3], STD[i % 3]);
+            for (&pixel, value) in src.iter().zip(dst) {
+                *value = (f32::from(pixel) / 255.0 - mean) / std;
+            }
+        }
+        out
+    }
+}
+
 /// Four non-overlapping windows, stored as contiguous uint8 N x 9 x H x W.
 /// The sink borrows the batch only until it returns.
 pub struct Batch {
@@ -72,6 +101,21 @@ mod tests {
         }
         b.flush(&mut emit);
         assert_eq!(result, [vec![0, 1, 2, 5, 7, 8]]);
+    }
+
+    #[test]
+    fn normalized_tail_reuses_only_valid_planes() {
+        let mut norm = Normalizer::new();
+        let input = vec![255; CAPACITY * FRAME];
+        let full = norm.apply(&input);
+        assert_eq!(full.len(), input.len());
+        assert_eq!(full[full.len() - 1], (1.0f32 - 0.406) / 0.225);
+        let ptr = full.as_ptr();
+        let tail = norm.apply(&vec![0; 3 * FRAME]);
+        assert_eq!(tail.as_ptr(), ptr);
+        assert_eq!(tail.len(), 3 * FRAME);
+        assert_eq!(tail[FRAME], -0.485f32 / 0.229);
+        assert_eq!(tail[FRAME + WIDTH * HEIGHT], -0.456f32 / 0.224);
     }
 
     #[test]

@@ -4,6 +4,12 @@
 
 统一微测：M5 Max，默认 demo 前 120 帧，Core ML 子进程，先依次对前 4/1/2/3/6/7 个窗口取热图哈希，再循环 10 批完整输入，每轮 30 批、5 轮取 FPS 中位数。只计 `predict_heatmaps`，不代表整片速度。下方历史回放不适用于新源码，L0 需重建。
 
+### 2026-12-16 · 15 Rust FP32 归一化（实验引擎）
+
+基于 `0626e73`，复用 20.25 MiB 浮点工作区，按 RGB 通道依次执行 FP32 除 255、减均值、除标准差，尾批只暴露有效窗口。按 14 构建后，`.venv/bin/python scripts/benchmark_batches.py --video "$VIDEO" --fraction 1/10 --fp32`，另测 `1/5`。Python 正式 `DetectionRun` 批次经 `pretrained.normalize_input` 转为小端 FP32，逐批 SHA-256、帧序与 Rust 一致，PTS 偏差 <1 µs。公开 demo 全片（2 次切镜、74 批、尾批 1 窗）uint8 和 FP32 均通过。
+
+M5 Max，16 解码线程、4 转换线程，哈希另跑。`0041` 前 1/10 的 4,392 入批帧、366 批：6.628 s / 662.61 FPS，归一化 0.283 s；前 1/5 的 8,787 入批帧、733 批（尾批 1 窗）：14.586 s / 602.42 FPS，归一化 0.616 s。各一次，解码至浮点输入，仍使用 Python 切镜位置，未计入切镜计算及模型前向。工作负载和系统波动不同，不与第 14 项推算提速。
+
 ### 2026-12-16 · 14 Rust 三帧窗口与批次缓冲（实验引擎）
 
 `49cf9d3` 后新增 `batch` 模式：4 个非重叠三帧窗复用约 5.06 MiB uint8 缓冲；跨批去重，切镜清去重历史、丢未满窗，完整窗仍保留，尾批只送完整窗。`cargo build --release --locked --manifest-path engine/Cargo.toml` 后运行 `.venv/bin/python scripts/benchmark_batches.py --video "$VIDEO" --fraction 1/10`。从 Python `DetectionRun` 截取正式生成器，向 Rust 传入切镜帧号，不传批次答案。先对照每批帧序、CHW SHA-256 和所有解码 PTS，再单独测 Rust 解码至组批（16 解码线程、4 转换线程）。不含自主切镜检测、归一化或模型前向。
