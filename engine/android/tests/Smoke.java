@@ -11,6 +11,7 @@ public final class Smoke {
             try (LocalVideo engine = new LocalVideo(dir + "libonnxruntime.so", dir + "model.onnx");
                  FileInputStream file = new FileInputStream(dir + "sample.mp4")) {
                 int[] reports = {0};
+                long start = System.nanoTime();
                 byte[] output;
                 try {
                     output = engine.analyze(file.getFD(), (pts, duration) -> {
@@ -23,6 +24,9 @@ public final class Smoke {
                     System.out.println("cancellation passed");
                     continue;
                 }
+                double seconds = (System.nanoTime() - start) / 1e9;
+                byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(output);
+                System.out.println("seconds=" + seconds + " result=" + new java.math.BigInteger(1, digest).toString(16));
                 JSONObject result = new JSONObject(new String(output, StandardCharsets.UTF_8));
                 int frames = result.getInt("sampled_frames");
                 if (frames < 3 || reports[0] < 2) throw new AssertionError(result.toString());

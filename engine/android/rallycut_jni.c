@@ -22,12 +22,20 @@ JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteAr
     v->session=rc_session_new();
     return (jlong)(intptr_t)v;
 }
-JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint w,jint h,jobject pixels,jint stride){
+JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint w,jint h,
+        jint left,jint top,jboolean hd,jobject y,jint ys,jint yp,jobject u,jint us,jint up,jobject cr,jint vs,jint vp){
     Video *v=(Video*)(intptr_t)handle;
-    if (!v || !pixels || w<=0 || h<=0 || stride<=0) return -1;
-    jlong size=(*e)->GetDirectBufferCapacity(e,pixels);
-    if (size<(jlong)stride*h) return -1;
-    return rc_session_bgra(v->session,pts,w,h,(*e)->GetDirectBufferAddress(e,pixels),size,stride,v->model,rc_ort_predict);
+    if (!v || w<=0 || h<=0 || left<0 || top<0) return -1;
+    RcYuv src={.left=left,.top=top,.hd=hd};
+    jobject buffers[]={y,u,cr};
+    jint rows[]={ys,us,vs}, pixels[]={yp,up,vp};
+    for(int i=0;i<3;i++) {
+        if(!buffers[i] || rows[i]<=0 || pixels[i]<=0) return -1;
+        jlong size=(*e)->GetDirectBufferCapacity(e,buffers[i]);
+        if(size<=0) return -1;
+        src.planes[i]=(RcPlane){(*e)->GetDirectBufferAddress(e,buffers[i]),size,rows[i],pixels[i]};
+    }
+    return rc_session_yuv420(v->session,pts,w,h,&src,v->model,rc_ort_predict);
 }
 JNIEXPORT jbyteArray JNICALL FN(result)(JNIEnv *e,jclass cls,jlong handle,jint operation,jbyteArray json){
     Video *v=(Video*)(intptr_t)handle;

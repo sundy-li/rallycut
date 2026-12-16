@@ -10,6 +10,10 @@ use anyhow::{ensure, Result};
 use std::{collections::VecDeque, ffi::c_void};
 const FRAME: usize = WIDTH * HEIGHT * 3;
 pub type Predict = unsafe extern "C" fn(*mut c_void, *mut f32, i32, *mut f32) -> i32;
+pub enum Pixels<'a> {
+    Bgra(&'a [u8], usize),
+    Yuv(&'a crate::yuv::Yuv),
+}
 pub struct Pipeline {
     monitor: Monitor,
     surface: crate::surface::SurfaceMonitor,
@@ -57,26 +61,30 @@ impl Pipeline {
         &mut self,
         session: &mut Session,
         t: f64,
-        data: &[u8],
-        stride: usize,
+        pixels: Pixels<'_>,
         model: *mut c_void,
         predict: Predict,
     ) -> Result<bool> {
         ensure!(
-            t.is_finite()
-                && t >= 0.
-                && self.last.is_none_or(|last| t > last)
-                && stride >= self.width * 4
-                && data.len() / stride >= self.height,
-            "invalid BGRA frame"
+            t.is_finite() && t >= 0. && self.last.is_none_or(|last| t > last),
+            "invalid frame timestamp"
         );
         self.last = Some(t);
-        for (row, dst) in data
-            .chunks_exact(stride)
-            .zip(self.packed.chunks_exact_mut(self.width * 3))
-        {
-            for (pixel, bgr) in row.chunks_exact(4).zip(dst.chunks_exact_mut(3)) {
-                bgr.copy_from_slice(&pixel[..3]);
+        match pixels {
+            Pixels::Yuv(src) => unsafe { src.convert(self.width, self.height, &mut self.packed)? },
+            Pixels::Bgra(data, stride) => {
+                ensure!(
+                    stride >= self.width * 4 && data.len() / stride >= self.height,
+                    "invalid BGRA frame"
+                );
+                for (row, dst) in data
+                    .chunks_exact(stride)
+                    .zip(self.packed.chunks_exact_mut(self.width * 3))
+                {
+                    for (pixel, bgr) in row.chunks_exact(4).zip(dst.chunks_exact_mut(3)) {
+                        bgr.copy_from_slice(&pixel[..3]);
+                    }
+                }
             }
         }
         let cut = self.monitor.push(t, &self.packed);

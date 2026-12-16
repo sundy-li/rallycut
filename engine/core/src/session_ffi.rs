@@ -100,10 +100,57 @@ pub unsafe extern "C" fn rc_session_bgra(
     model: *mut std::ffi::c_void,
     predict: Option<crate::frames::Predict>,
 ) -> i32 {
+    if src.is_null() || len > isize::MAX as usize {
+        return -1;
+    }
+    push_frame(
+        h,
+        t,
+        w,
+        height,
+        crate::frames::Pixels::Bgra(slice::from_raw_parts(src, len), stride),
+        model,
+        predict,
+    )
+}
+/// # Safety
+/// Same requirements as rc_session_bgra, with readable planes for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_yuv420(
+    h: *mut Handle,
+    t: f64,
+    w: u32,
+    height: u32,
+    src: *const crate::yuv::Yuv,
+    model: *mut std::ffi::c_void,
+    predict: Option<crate::frames::Predict>,
+) -> i32 {
+    let Some(src) = src.as_ref() else {
+        return -1;
+    };
+    push_frame(
+        h,
+        t,
+        w,
+        height,
+        crate::frames::Pixels::Yuv(src),
+        model,
+        predict,
+    )
+}
+unsafe fn push_frame(
+    h: *mut Handle,
+    t: f64,
+    w: u32,
+    height: u32,
+    pixels: crate::frames::Pixels<'_>,
+    model: *mut std::ffi::c_void,
+    predict: Option<crate::frames::Predict>,
+) -> i32 {
     let (Some(h), Some(predict)) = (h.as_mut(), predict) else {
         return -1;
     };
-    if h.manual || h.geometry.is_some() || src.is_null() || len > isize::MAX as usize {
+    if h.manual || h.geometry.is_some() {
         return -1;
     }
     let Some(session) = h.session.as_mut() else {
@@ -119,14 +166,7 @@ pub unsafe extern "C" fn rc_session_bgra(
         return -1;
     }
     match catch_unwind(AssertUnwindSafe(|| {
-        pipeline.push(
-            session,
-            t,
-            slice::from_raw_parts(src, len),
-            stride,
-            model,
-            predict,
-        )
+        pipeline.push(session, t, pixels, model, predict)
     })) {
         Ok(Ok(cut)) => i32::from(cut),
         _ => {

@@ -12,7 +12,7 @@ stage=$(mktemp -d)
 remote=/data/local/tmp/rallycut-$$
 "${run[@]}" shell mkdir "$remote"
 trap 'rm -rf "$stage"; "${run[@]}" shell rm -rf "$remote"' EXIT
-unzip -q build/mobile/android/rallycut.aar -d "$stage"
+unzip -q "${RALLYCUT_AAR:-build/mobile/android/rallycut.aar}" -d "$stage"
 javac --release 17 -classpath "$api:$stage/classes.jar" -d "$stage" engine/android/tests/Smoke.java
 "$sdk/build-tools/35.0.0/d8" --lib "$api" --min-api 24 --output "$stage/smoke.jar" "$stage/Smoke.class" "$stage/classes.jar"
 ffmpeg -loglevel error -i site/public/media/rallycut-demo.mp4 -t 3 -an -vf scale=640:360 -c:v libx264 -pix_fmt yuv420p -color_range tv -colorspace bt709 "$stage/sample.mp4"

@@ -16,7 +16,8 @@ import java.nio.charset.StandardCharsets;
 public final class LocalVideo implements AutoCloseable {
     static { System.loadLibrary("rallycut_jni"); }
     private static native long open(byte[] runtime, byte[] model);
-    private static native int frame(long handle, double pts, int w, int h, ByteBuffer pixels, int stride);
+    private static native int frame(long handle, double pts, int w, int h, int left, int top, boolean hd,
+            ByteBuffer y, int ys, int yp, ByteBuffer u, int us, int up, ByteBuffer v, int vs, int vp);
     private static native byte[] result(long handle, int operation, byte[] request);
     private static native void closeNative(long handle);
     private long handle;
@@ -27,32 +28,19 @@ public final class LocalVideo implements AutoCloseable {
     private void checkCancelled() throws InterruptedException {
         if (cancelled || Thread.currentThread().isInterrupted()) throw new InterruptedException("Analysis cancelled");
     }
-    private ByteBuffer bgra;
     public LocalVideo(String runtime, String model) throws IOException {
         handle = open(runtime.getBytes(StandardCharsets.UTF_8), model.getBytes(StandardCharsets.UTF_8));
         if (handle == 0) throw new IOException("Cannot open local ORT/BlurBall model");
     }
-    private static int clip(int x) { return Math.min(255, Math.max(0, x)); }
     private void push(Image image, double seconds, boolean hd) throws IOException {
         if (image == null || image.getFormat() != ImageFormat.YUV_420_888) throw new IOException("Expected YUV420");
         Rect crop=image.getCropRect(); int w=crop.width(), h=crop.height();
         if (w<=0 || h<=0 || w>8192 || h>8192 || w%128!=0 || h%72!=0) throw new IOException("Unsupported frame size");
-        if (bgra==null) bgra=ByteBuffer.allocateDirect(w*h*4);
-        if (bgra.capacity()!=w*h*4) throw new IOException("Resolution changed");
-        bgra.clear();
         Image.Plane[] planes=image.getPlanes();
         ByteBuffer y=planes[0].getBuffer().slice(), u=planes[1].getBuffer().slice(), v=planes[2].getBuffer().slice();
         int ys=planes[0].getRowStride(), us=planes[1].getRowStride(), vs=planes[2].getRowStride();
         int yp=planes[0].getPixelStride(), up=planes[1].getPixelStride(), vp=planes[2].getPixelStride();
-        for (int row=crop.top;row<crop.bottom;row++) for (int col=crop.left;col<crop.right;col++) {
-            int l=298*((y.get(row*ys+col*yp)&255)-16);
-            int cb=(u.get((row/2)*us+(col/2)*up)&255)-128;
-            int cr=(v.get((row/2)*vs+(col/2)*vp)&255)-128;
-            bgra.put((byte)clip((l+(hd?541:516)*cb+128)>>8));
-            bgra.put((byte)clip((l-(hd?55:100)*cb-(hd?136:208)*cr+128)>>8));
-            bgra.put((byte)clip((l+(hd?459:409)*cr+128)>>8)).put((byte)255);
-        }
-        if (frame(handle,seconds,w,h,bgra,4*w)<0) throw new IOException("Frame or model failure");
+        if (frame(handle,seconds,w,h,crop.left,crop.top,hd,y,ys,yp,u,us,up,v,vs,vp)<0) throw new IOException("Frame or model failure");
     }
     public synchronized byte[] analyze(FileDescriptor source, Progress progress) throws IOException, InterruptedException {
         if (used || handle==0) throw new IllegalStateException();
@@ -109,7 +97,7 @@ public final class LocalVideo implements AutoCloseable {
             checkCancelled();
             if(data==null)throw new IOException("No analysis result");
             return data;
-        } finally {if(codec!=null)codec.release();demux.release();bgra=null;}
+        } finally {if(codec!=null)codec.release();demux.release();}
     }
     public synchronized byte[] plan(byte[] json) throws IOException {
         if (handle == 0) throw new IllegalStateException("Session closed");

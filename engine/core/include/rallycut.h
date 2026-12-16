@@ -26,6 +26,11 @@ void rc_ort_close(void *);
 #endif
 int32_t rc_session_bgra(RcSession *, double pts, uint32_t width, uint32_t height,
                         const uint8_t *, size_t bytes, size_t stride, void *, RcPredict);
+// Borrowed Y,U,V planes in order. Crop origin in luma pixels. Limited range, hd=1 BT.709 or 0 BT.601.
+typedef struct { const uint8_t *data; size_t length, row_stride, pixel_stride; } RcPlane;
+typedef struct { RcPlane planes[3]; uint32_t left, top, hd; } RcYuv;
+int32_t rc_session_yuv420(RcSession *, double pts, uint32_t width, uint32_t height,
+                          const RcYuv *, void *, RcPredict);
 // 0: finalize once: {"duration":30,"cuts":[],"impacts":[],"gap":0}
 // 1: plan: {"duration":30,"rallies":[...],"pre_roll":1,"post_roll":1}
 // Borrowed UTF-8 JSON; copy before next result or free. NULL on error.

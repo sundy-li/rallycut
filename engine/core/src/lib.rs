@@ -25,6 +25,7 @@ pub mod table;
 pub mod tracking;
 pub mod transits;
 pub mod validity;
+mod yuv;
 pub use motion::Monitor;
 const N: usize = 32 * 18;
 type Thumb = [u8; N];
