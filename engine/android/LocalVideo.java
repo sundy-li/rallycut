@@ -121,6 +121,16 @@ public final class LocalVideo implements AutoCloseable {
             return data;
         } finally {if(codec!=null)codec.release();demux.release();}
     }
+    private long nextPreview;
+    /** Call from the worker's progress callback. Null means refresh is throttled. */
+    public synchronized byte[] preview() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (handle == 0 || cancelled || now < nextPreview) return null;
+        byte[] snapshot = result(handle,2,new byte[]{123,125});
+        long end = android.os.SystemClock.elapsedRealtime();
+        nextPreview = end + Math.max(500L, (end-now)*30L);
+        return snapshot;
+    }
     public synchronized byte[] plan(byte[] json) throws IOException {
         if (handle == 0) throw new IllegalStateException("Session closed");
         byte[] data=result(handle,1,json);

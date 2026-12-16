@@ -1,7 +1,7 @@
 //! Visual activity evidence, independent of dead-ball adjudication.
 use crate::{serves, tracking::Track, transits};
 use serde::{Deserialize, Serialize};
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct Segment {
     pub start: f64,
     pub end: f64,

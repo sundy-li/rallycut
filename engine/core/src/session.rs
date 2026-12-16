@@ -31,20 +31,33 @@ pub struct Session {
 }
 impl Session {
     pub fn preview(&self, duration: f64, cuts: Vec<f64>) -> Vec<Value> {
+        let mut segments = self.segments.clone();
+        let Some(last) = segments.last_mut() else {
+            return vec![];
+        };
+        last.end = duration;
         let state = Analysis {
             duration,
-            segments: vec![Segment {
-                start: 0.,
-                end: duration,
-                method: String::new(),
-                bounds: vec![],
-            }],
+            segments,
             cuts,
             impacts: vec![],
             gap: 0.,
-            exclusions: vec![],
+            exclusions: self.validity.dead.clone(),
         };
         state.score(&self.accepted)
+    }
+    pub(crate) fn snapshot(&self, cuts: Vec<f64>) -> Value {
+        let t = self.last.unwrap_or(0.);
+        let rallies = self.preview(t, cuts);
+        let tracks: Vec<_> = self
+            .accepted
+            .iter()
+            .rev()
+            .take(8)
+            .filter(|tr| tr.points.last().is_some_and(|p| p[0] >= t - 3.))
+            .map(|tr| tr.wire(false))
+            .collect();
+        json!({"time":t,"track_count":self.accepted.len(),"tracks":tracks,"rally_count":rallies.len(),"rallies":&rallies[rallies.len().saturating_sub(5)..]})
     }
     pub fn accepted(&self) -> &[Track] {
         &self.accepted

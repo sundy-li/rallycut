@@ -36,6 +36,7 @@ int32_t rc_session_pcm(RcSession *, double pts, uint32_t rate, uint32_t channels
                        const uint8_t *data, size_t length);
 // 0: finalize once: {"duration":30,"cuts":[],"impacts":[],"gap":0}
 // 1: plan: {"duration":30,"rallies":[...],"pre_roll":1,"post_roll":1}
+// 2: provisional visual preview, request {}, recent tracks and rallies, no session drain.
 // Borrowed UTF-8 JSON; copy before next result or free. NULL on error.
 const uint8_t *rc_session_result(RcSession *session, uint32_t operation,
                                  const uint8_t *json, size_t bytes, size_t *out_bytes);

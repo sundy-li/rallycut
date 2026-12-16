@@ -28,6 +28,41 @@ public final class MainActivity extends Activity {
     private TextView status, summary;
     private ListView list;
     private VideoView player;
+    private ImageView trace;
+    private void preview(byte[] bytes) {
+        try {
+            JSONObject live=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(640,360,android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas=new android.graphics.Canvas(bitmap);
+            canvas.drawColor(0xff172825);
+            android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(MINT);paint.setStrokeWidth(3);
+            JSONArray tracks=live.getJSONArray("tracks");
+            for(int i=0;i<tracks.length();i++) {
+                JSONArray points=tracks.getJSONObject(i).getJSONArray("points");
+                float x=0,y=0;
+                for(int j=0;j<points.length();j++) {
+                    JSONObject p=points.getJSONObject(j);
+                    float nx=(float)p.getDouble("x")*640,ny=(float)p.getDouble("y")*360;
+                    if(j>0)canvas.drawLine(x,y,nx,ny,paint);
+                    x=nx;y=ny;
+                }
+                if(points.length()>0)canvas.drawCircle(x,y,5,paint);
+            }
+            String label="近期轨迹  ·  候选回合 "+live.getInt("rally_count")+"  ·  最终以分析结果为准";
+            ArrayList<String> rows=new ArrayList<>();
+            JSONArray rallies=live.getJSONArray("rallies");
+            for(int i=rallies.length()-1;i>=0;i--){
+                JSONObject r=rallies.getJSONObject(i);
+                rows.add(clock(r.getDouble("start"))+" — "+clock(r.getDouble("end")));
+            }
+            runOnUiThread(()->{
+                if(cancelled||isDestroyed())return;
+                trace.setVisibility(View.VISIBLE);trace.setImageBitmap(bitmap);summary.setText(label);
+                list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,rows));
+            });
+        } catch(JSONException e){android.util.Log.w("RallyCut","Invalid preview",e);}
+    }
     private int stopAt=-1;
     private final Runnable stopClip=new Runnable(){
         public void run(){
@@ -52,7 +87,8 @@ public final class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         root.setPadding(dp(20),dp(12),dp(20),dp(8));setContentView(root);
         text(root,"RallyCut   /   Android 试用版",21,MINT);
-        text(root,"本机分析  ·  视频不上传  ·  仅视觉识别",13,0xffacc2bb);
+        text(root,"本机分析  ·  视频不上传  ·  支持音频辅助",13,0xffacc2bb);
+        trace=new ImageView(this);root.addView(trace,-1,dp(160));trace.setVisibility(View.GONE);
         player=new VideoView(this);root.addView(player,-1,dp(178));player.setVisibility(View.GONE);
         player.setOnClickListener(v->{if(player.isPlaying())player.pause();else player.start();});
         player.setOnErrorListener((mp,a,b)->{status.setText("此视频无法回放，请尝试 H.264 MP4");return true;});
@@ -85,20 +121,23 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
         Uri uri=intent.getData();cancelled=false;busy(true);stopAt=-1;player.removeCallbacks(stopClip);player.stopPlayback();player.setVisibility(View.GONE);
-        list.setAdapter(null);summary.setText("");progress.setProgress(0);status.setText(request==MODEL?"正在校验模型…":"正在启动本地引擎…");
+        list.setOnItemClickListener(null);list.setAdapter(null);summary.setText("");progress.setProgress(0);status.setText(request==MODEL?"正在校验模型…":"正在准备模型和音频…");
         jobs.execute(()->{
             try{
                 if(request==MODEL){install(uri);runOnUiThread(()->status.setText("模型已就绪。请选择横屏 720p 或 1080p 短片。"));return;}
                 try(ParcelFileDescriptor file=getContentResolver().openFileDescriptor(uri,"r");
                     LocalVideo session=new LocalVideo(getApplicationInfo().nativeLibraryDir+"/libonnxruntime.so",model.getAbsolutePath())){
                     active=session;if(cancelled)throw new InterruptedException();
-                    byte[] data=session.analyze(file.getFileDescriptor(),(pts,duration)->runOnUiThread(()->{
-                        if(cancelled)return;int value=(int)Math.min(999,pts*1000.0/Math.max(1,duration));progress.setProgress(value);status.setText("分析中  "+value/10+"%   ·   "+clock(pts/1e6)+" / "+clock(duration/1e6));}));
+                    byte[] data=session.analyze(file.getFileDescriptor(),(pts,duration)->{
+                        byte[] snapshot=session.preview();
+                        if(snapshot!=null)preview(snapshot);
+                        runOnUiThread(()->{
+                        if(cancelled)return;int value=(int)Math.min(999,pts*1000.0/Math.max(1,duration));progress.setProgress(value);status.setText("分析中  "+value/10+"%   ·   "+clock(pts/1e6)+" / "+clock(duration/1e6));});});
                     JSONObject doc=new JSONObject(new String(data,StandardCharsets.UTF_8));JSONArray rallies=doc.getJSONArray("rallies");
                     int[] starts=new int[rallies.length()],ends=new int[rallies.length()];List<String> labels=new ArrayList<>();
                     for(int i=0;i<starts.length;i++){JSONObject r=rallies.getJSONObject(i);double a=r.getDouble("start"),b=r.getDouble("end");starts[i]=(int)(1000*a);ends[i]=(int)(1000*b);labels.add(String.format(Locale.ROOT,"%02d     %s — %s       %.1f 秒",i+1,clock(a),clock(b),b-a));}
                     runOnUiThread(()->{
-                        if(isDestroyed()||cancelled)return;progress.setProgress(1000);status.setText("分析完成  ·  "+doc.optInt("sampled_frames")+" 帧");
+                        if(isDestroyed()||cancelled)return;progress.setProgress(1000);status.setText("分析完成  ·  "+doc.optInt("sampled_frames")+" 帧  ·  "+(doc.has("audio_impacts")?"音频辅助":"仅视觉"));
                         summary.setText(labels.isEmpty()?"没有识别到回合":"识别到 "+labels.size()+" 个回合，点选回看");
                         player.setVisibility(View.VISIBLE);player.setVideoURI(uri);player.setOnPreparedListener(mp->player.seekTo(1));
                         list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels));
@@ -106,7 +145,7 @@ public final class MainActivity extends Activity {
                     });
                 }
             }catch(Exception|LinkageError e){runOnUiThread(()->status.setText("处理失败："+e.getMessage()));}
-            finally{active=null;runOnUiThread(()->{if(cancelled)status.setText("已取消");busy(false);});}
+            finally{active=null;runOnUiThread(()->{trace.setImageDrawable(null);trace.setVisibility(View.GONE);if(cancelled)status.setText("已取消");if(player.getVisibility()!=View.VISIBLE){summary.setText("");list.setAdapter(null);}busy(false);});}
         });
     }
     private static String clock(double sec){return String.format(Locale.ROOT,"%02d:%02d",(int)sec/60,(int)sec%60);}

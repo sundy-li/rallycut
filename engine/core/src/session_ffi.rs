@@ -276,6 +276,14 @@ pub unsafe extern "C" fn rc_session_result(
                 }
                 serde_json::to_vec(&result).ok()
             }
+            2 => {
+                let cuts = h
+                    .pipeline
+                    .as_ref()
+                    .map(|p| p.cuts.clone())
+                    .unwrap_or_default();
+                serde_json::to_vec(&h.session.as_ref()?.snapshot(cuts)).ok()
+            }
             1 => {
                 let request: plan::Request = serde_json::from_slice(bytes).ok()?;
                 serde_json::to_vec(&request.build().ok()?).ok()

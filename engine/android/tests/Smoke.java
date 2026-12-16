@@ -10,13 +10,22 @@ public final class Smoke {
         for (boolean cancel : new boolean[]{true, false}) {
             try (LocalVideo engine = new LocalVideo(dir + "libonnxruntime.so", dir + "model.onnx");
                  FileInputStream file = new FileInputStream(dir + "sample.mp4")) {
-                int[] reports = {0};
+                int[] reports = {0,0};
                 long start = System.nanoTime();
                 byte[] output;
                 try {
                     output = engine.analyze(file.getFD(), (pts, duration) -> {
                         reports[0]++;
                         if (cancel) engine.cancel();
+                        else {
+                            byte[] snapshot = engine.preview();
+                            if (snapshot != null) {
+                                try {
+                                    JSONObject live = new JSONObject(new String(snapshot, StandardCharsets.UTF_8));
+                                    live.getJSONArray("tracks"); live.getJSONArray("rallies"); reports[1]++;
+                                } catch (org.json.JSONException e) { throw new AssertionError(e); }
+                            }
+                        }
                     });
                     if (cancel) throw new AssertionError("cancel ignored");
                 } catch (InterruptedException interrupted) {
@@ -32,7 +41,8 @@ public final class Smoke {
                 int impacts = result.optInt("audio_impacts", -1);
                 if (args[1].equals("0") ? impacts < 1 : impacts != -1) throw new AssertionError("Unexpected audio: " + impacts);
                 System.out.println("audio impacts=" + impacts);
-                if (frames < 3 || reports[0] < 2) throw new AssertionError(result.toString());
+                System.out.println("previews=" + reports[1]);
+                if (frames < 3 || reports[0] < 2 || reports[1] == 0) throw new AssertionError(result.toString());
                 String request = "{\"duration\":5,\"rallies\":[{\"selected\":true,\"id\":\"a\",\"start\":1,\"end\":3}]}";
                 byte[] plan = engine.plan(request.getBytes(StandardCharsets.UTF_8));
                 if (new JSONArray(new String(plan, StandardCharsets.UTF_8)).length()!=1) throw new AssertionError();

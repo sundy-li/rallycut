@@ -12,7 +12,7 @@ pub struct Event {
     pub reason: String,
     pub confidence: f64,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Dead {
     pub start: f64,
     pub end: f64,
