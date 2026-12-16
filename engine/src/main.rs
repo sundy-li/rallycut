@@ -8,11 +8,11 @@ use sha2::{Digest, Sha256};
 use std::time::Instant;
 
 use rallycut_core::{affine, audio, batch, Monitor};
-#[cfg(feature = "coreml")]
+#[cfg(any(feature = "coreml", feature = "ort"))]
 mod forward;
 #[cfg(feature = "coreml")]
 mod native;
-#[cfg(feature = "coreml")]
+#[cfg(any(feature = "coreml", feature = "ort"))]
 use rallycut_core::peaks;
 mod pool;
 
@@ -28,6 +28,30 @@ fn channel_order() {
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context("expected video path")?;
+    #[cfg(any(feature = "coreml", feature = "ort"))]
+    if path == "--check-model" {
+        return forward::check(&std::env::var("RC_BENCH_PACKAGE")?);
+    }
+    if path == "--plan" {
+        let request: rallycut_core::plan::Request =
+            serde_json::from_reader(std::io::stdin().lock())?;
+        serde_json::to_writer(std::io::stdout().lock(), &request.build()?)?;
+        return Ok(());
+    }
+    if path == "--analyze-points" {
+        let input: rallycut_core::session::Input =
+            serde_json::from_reader(std::io::stdin().lock())?;
+        serde_json::to_writer(std::io::stdout().lock(), &input.analyze()?)?;
+        return Ok(());
+    }
+    if path == "--rallies" {
+        let (analysis, tracks): (
+            rallycut_core::rallies::Analysis,
+            Vec<rallycut_core::tracking::Track>,
+        ) = serde_json::from_reader(std::io::stdin().lock())?;
+        serde_json::to_writer(std::io::stdout().lock(), &analysis.score(&tracks))?;
+        return Ok(());
+    }
     if path == "--audio-impacts" {
         let wav = args.next().context("expected WAV path")?;
         println!("{:?}", audio::impacts(wav.as_ref())?);
@@ -48,14 +72,22 @@ fn main() -> Result<()> {
         }
     }
     let portable = mode == "portable";
-    let streaming = mode == "stream" || portable;
-    let geometry = streaming || mode == "geometry";
-    let autonomous = mode == "autonomous" || geometry;
+    let desktop = mode == "desktop";
+    let standalone = mode == "local" || desktop;
+    #[cfg(any(feature = "coreml", feature = "ort"))]
+    let job = if desktop {
+        Some(std::env::var("RALLYCUT_JOB_ID")?)
+    } else {
+        None
+    };
+    let streaming = mode == "stream" || portable || standalone;
+    let geometry = (streaming && !standalone) || mode == "geometry";
+    let autonomous = mode == "autonomous" || geometry || standalone;
     let inference =
         (autonomous && !portable) || matches!(mode.as_str(), "serial" | "parallel" | "points");
     ensure!(
-        !inference || cfg!(feature = "coreml"),
-        "requires --features coreml"
+        !inference || cfg!(any(feature = "coreml", feature = "ort")),
+        "requires --features coreml or ort"
     );
     let batching = inference || portable || matches!(mode.as_str(), "batch" | "fp32");
     let mut cuts: Vec<usize> = if batching && !autonomous {
@@ -72,12 +104,14 @@ fn main() -> Result<()> {
     );
     ensure!(limit.is_finite() && limit > 0. && threads <= 64);
     ffmpeg::init()?;
-    #[cfg(feature = "coreml")]
+    #[cfg(any(feature = "coreml", feature = "ort"))]
     let mut forward = if inference {
         Some(forward::Forward::new(
             std::env::var("RC_BENCH_PACKAGE")?,
             mode == "serial",
             audit,
+            mode == "stream",
+            job.clone().map(|id| (id, limit)),
         )?)
     } else {
         None
@@ -101,7 +135,9 @@ fn main() -> Result<()> {
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
         "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
-        | "points" | "autonomous" | "geometry" | "stream" | "portable" => (w, h),
+        | "points" | "autonomous" | "geometry" | "stream" | "portable" | "local" | "desktop" => {
+            (w, h)
+        }
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -141,7 +177,10 @@ fn main() -> Result<()> {
     let mut normalize_seconds = 0.;
     let stopped = std::cell::Cell::new(false);
     let ordered_pts = std::cell::RefCell::new(Vec::<f64>::new());
-    let shot_ids = std::cell::RefCell::new(Vec::new());
+    use rallycut_core::session::Geometry;
+    use std::sync::Arc;
+    let mut snapshot = Arc::new(Geometry::default());
+    let shot_ids = std::cell::RefCell::new(Vec::<Arc<Geometry>>::new());
     let mut emit = |ids: &[usize], data: &[u8]| {
         if portable {
             use std::io::Write;
@@ -172,7 +211,7 @@ fn main() -> Result<()> {
                 }
                 format!("{:x}", digest.finalize())
             });
-            #[cfg(feature = "coreml")]
+            #[cfg(any(feature = "coreml", feature = "ort"))]
             if let Some(f) = &mut forward {
                 f.submit(
                     norm,
@@ -181,7 +220,9 @@ fn main() -> Result<()> {
                     streaming.then(|| {
                         let ts = ordered_pts.borrow();
                         let shots = shot_ids.borrow();
-                        ids.iter().map(|&i| (i, ts[i], shots[i])).collect()
+                        ids.iter()
+                            .map(|&i| (i, ts[i], Arc::clone(&shots[i])))
+                            .collect()
                     }),
                 );
                 stopped.set(f.failed);
@@ -215,6 +256,11 @@ fn main() -> Result<()> {
             let cut = m.push(t, &output.data(0)[..len]);
             if cut {
                 cuts.push(completed);
+                snapshot = Arc::new(Geometry {
+                    shot: cuts.len(),
+                    start: t,
+                    ..Geometry::default()
+                });
             }
             if geometry && (cut || t >= due) {
                 use std::io::Write;
@@ -224,12 +270,21 @@ fn main() -> Result<()> {
                 out.flush()?;
                 let mut reply = String::new();
                 std::io::stdin().read_line(&mut reply)?;
-                due = reply.trim().parse::<f64>()?;
+                if mode == "stream" {
+                    let (next, g): (f64, Geometry) = serde_json::from_str(&reply)?;
+                    ensure!(g.shot == cuts.len(), "stale geometry");
+                    snapshot = Arc::new(g);
+                    due = next;
+                } else {
+                    due = reply.trim().parse::<f64>()?;
+                }
                 ensure!(due.is_finite() && due > t, "invalid geometry deadline");
             }
         }
         if streaming {
-            shot_ids.borrow_mut().push(cuts.len());
+            if !portable {
+                shot_ids.borrow_mut().push(snapshot.clone());
+            }
             ordered_pts.borrow_mut().push(times[completed]);
         }
         completed += 1;
@@ -326,17 +381,63 @@ fn main() -> Result<()> {
         batch.flush(&mut emit);
         batch_seconds += start.elapsed().as_secs_f64();
     }
-    #[cfg(feature = "coreml")]
+    #[cfg(any(feature = "coreml", feature = "ort"))]
     let mut points = vec![];
-    #[cfg(not(feature = "coreml"))]
+    #[cfg(not(any(feature = "coreml", feature = "ort")))]
     let points = Vec::<Vec<[f64; 3]>>::new();
-    #[cfg(feature = "coreml")]
+    #[cfg(any(feature = "coreml", feature = "ort"))]
     let (forward_seconds, seconds) = if let Some(f) = &mut forward {
         let stats = f.finish()?;
         ensure!(
             stats.count == batches.len() && stats.count > 0,
             "incomplete predictions"
         );
+        if streaming {
+            ensure!(
+                pts.last()
+                    .is_some_and(|&t| t >= limit - (limit * 0.002).max(1.0)),
+                "incomplete video"
+            );
+            let impacts = if standalone {
+                std::env::var_os("RALLYCUT_AUDIO_WAV")
+                    .filter(|p| !p.is_empty())
+                    .map(|p| audio::impacts(std::path::Path::new(&p)))
+                    .transpose()?
+                    .unwrap_or_default()
+            } else {
+                use std::io::Write;
+                println!("{{\"request_impacts\":true}}");
+                std::io::stdout().flush()?;
+                let mut reply = String::new();
+                std::io::stdin().read_line(&mut reply)?;
+                serde_json::from_str(&reply)?
+            };
+            let gap = std::env::var("RALLYCUT_BRIDGE_GAP")
+                .unwrap_or_else(|_| "0".into())
+                .parse()?;
+            let audio_count = impacts.len();
+            let mut result = stats.session.finish(
+                limit,
+                cuts.iter().map(|&i| pts[i]).collect(),
+                impacts,
+                gap,
+            )?;
+            if let Some(id) = job {
+                let elapsed = start.elapsed().as_secs_f64();
+                let info = json!({"method":"blurball-pretrained-v1","weights_sha256":"3545206c7155194ea654899d33579c88c9fd8e82c632cbdbae3b0c0ec3f2985f","implementation":"rust-local-v1","device":"coreml","precision":"fp16","batch_size":4,"decoder":"rust-ffmpeg","hardware_decode":false,"decode_format":"rust-ffmpeg-bgr24","elapsed_seconds":elapsed,"decoded_frames":pts.len(),"sampled_frames":result["sampled_frames"],"track_count":result["tracks"].as_array().unwrap().len(),"detection_frames":result["detection_frames"],"camera_cuts":cuts.len(),"scene_changes":cuts.len(),"audio_impacts":audio_count,"table_mode":"off","table_bounds":[],"geometry_available":false,"rally_events":result["rally_events"],"warnings":["Rust 独立模式未启用桌面几何，不判断触网或出界。"]});
+                let response = json!({"protocol_version":1,"model":"blurball-pretrained-v1","summary":info,"rallies":result["rallies"].take(),"tracks":result["tracks"].take()});
+                println!(
+                    "{}",
+                    json!({"job_id":id,"protocol_version":1,"type":"result","result":response})
+                );
+                return Ok(());
+            }
+            if standalone {
+                serde_json::to_writer(std::io::stdout().lock(), &result)?;
+                return Ok(());
+            }
+            println!("{}", json!({"analysis":result}));
+        }
         hashes = stats.hashes;
         points = stats.points;
         (
@@ -350,7 +451,7 @@ fn main() -> Result<()> {
     } else {
         (0., start.elapsed().as_secs_f64())
     };
-    #[cfg(not(feature = "coreml"))]
+    #[cfg(not(any(feature = "coreml", feature = "ort")))]
     let (forward_seconds, seconds) = (0., start.elapsed().as_secs_f64());
     ensure!(!stopped.get(), "stream terminated before completion");
     ensure!(!pts.is_empty(), "no frames");

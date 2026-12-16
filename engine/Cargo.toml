@@ -12,6 +12,7 @@ default-run = "rallycut-decode-bench"
 
 [features]
 coreml = ["dep:cc"]
+ort = ["rallycut-core/ort"]
 
 [build-dependencies]
 cc = { version = "1", optional = true }

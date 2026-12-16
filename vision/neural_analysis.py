@@ -285,13 +285,18 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
                      f'整帧模型 / {detector.device} / {precision} · {timestamp:.0f} / {duration:.0f} 秒 · {len(stage.accepted)} 条轨迹')
             state['last_report']=timestamp
 
-    stages=run.run(on_record)
-    if native_engine:stage.accept_native(run.tail_tracks)
+    stages=run.run(on_record,impacts,net_region) if native_engine else run.run(on_record)
     rates=run.rates
     if performance_callback:
         final_rate=rates.snapshot();final_rate['stage']='finalizing';performance_callback(final_rate)
         progress(.95,'画面分析完成，正在融合声音与轨迹')
-    rallies,tracks=stage.finish(monitor.state,monitor.cuts,run.off_play if native_engine else None)
+    if native_engine and run.analysis is not None:
+        rallies,tracks=run.analysis['rallies'],run.analysis['tracks']
+        stage.validity.events=run.analysis['rally_events']
+        stage.table_bounds=normalized(monitor.state.bounds)
+        stage.net=list(net_region if net_region is not None and monitor.state.shot_id==0 and stage.table_bounds else monitor.state.net)
+    else:
+        rallies,tracks=stage.finish(monitor.state,monitor.cuts)
     if l0_recorder is not None:l0_recorder.finish(run,duration)
     accepted,validity,table_bounds,net=stage.accepted,stage.validity,stage.table_bounds,stage.net
     segments=monitor.segments(duration)

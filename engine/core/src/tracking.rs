@@ -1,5 +1,5 @@
 //! Greedy motion matching in the canonical 960 x 540 tracking space.
-#[derive(Debug)]
+#[derive(Debug, serde::Deserialize)]
 pub struct Track {
     pub id: u64,
     pub points: Vec<[f64; 4]>, // decoded PTS, x, y, confidence

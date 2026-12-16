@@ -10,7 +10,7 @@ import numpy as np
 from shot_boundary import ShotMonitor, ShotSnapshot
 
 
-def detect(binary, package, path, duration, on_record=None, monitor=None, detector=None):
+def detect(binary, package, path, duration, on_record=None, monitor=None, detector=None, impacts=(), net_region=None):
     cv2.setNumThreads(1)
     monitor = monitor or ShotMonitor(geometry=True)
     mode = 'portable' if detector else ('stream' if on_record else 'geometry')
@@ -49,8 +49,12 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
                         delivered.append((i,t))
                         on_record({'frame_index':i, 'shot':snapshots[pos], 't':t, 'tracks':tracks}, [tuple(p) for p in row])
                     continue
-                if isinstance(header, dict) and 'tail_tracks' in header:
-                    tail = header
+                if isinstance(header, dict) and 'request_impacts' in header:
+                    child.stdin.write((json.dumps(impacts,allow_nan=False)+'\n').encode())
+                    child.stdin.flush()
+                    continue
+                if isinstance(header, dict) and 'analysis' in header:
+                    tail = header['analysis']
                     continue
                 if isinstance(header, dict):
                     if child.wait(timeout=10):
@@ -76,7 +80,13 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
                 snapshots.append(state)
                 # A new table needs the next real frame to establish its anchor.
                 due = monitor.next_drift if state.bounds else monitor.next_probe
-                child.stdin.write(f'{max(due, math.nextafter(t, math.inf))}\n'.encode())
+                reply = max(due, math.nextafter(t, math.inf))
+                if mode == 'stream':
+                    from neural_analysis import normalized
+                    net = net_region if net_region is not None and not state.shot_id else state.net
+                    reply = [reply,dict(shot=state.shot_id,start=state.shot_start,method=state.method,
+                                        bounds=normalized(state.bounds),net=net)]
+                child.stdin.write((json.dumps(reply,allow_nan=False)+'\n').encode())
                 child.stdin.flush()
         finally:
             if child.poll() is None:
@@ -94,8 +104,9 @@ def detect(binary, package, path, duration, on_record=None, monitor=None, detect
     if mode == 'stream':
         if tail is None:
             raise ValueError('missing native track closure')
-        header['tail_tracks'] = tail['tail_tracks']
-        header['off_play'] = tail['off_play']
+        if tail['sampled_frames'] != len(delivered):
+            raise ValueError('incomplete native session')
+        header['analysis'] = tail
     return header, shots, monitor
 
 
@@ -129,7 +140,7 @@ class NativeRun:
         self.decode_state = {'decode_format':'rust-ffmpeg-bgr24'}
         progress(0, f'Rust / {self.detector.device} 视频分析')
 
-    def run(self, on_record):
+    def run(self, on_record, impacts=(), net_region=None):
         from performance import ProcessingRate
         self.rates = ProcessingRate()
 
@@ -139,13 +150,12 @@ class NativeRun:
 
         try:
             result, _, _ = detect(self.binary, self.package, self.path, self.duration, consume, self.monitor,
-                                  None if self.package else self.detector)
+                                  None if self.package else self.detector, impacts, net_region)
         finally:
             close = getattr(getattr(self.detector, 'backend', None), 'close', None)
             if close:
                 close()
-        self.tail_tracks = result.get('tail_tracks', [])
-        self.off_play = result.get('off_play')
+        self.analysis = result.get('analysis')
         self.decoded = len(result['pts'])
         self.duplicates = result['duplicates']
         self.unique = self.decoded-self.duplicates

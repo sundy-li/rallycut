@@ -1,0 +1,217 @@
+//! Opaque handles, owned output bytes. Callers retain ownership of all input slices.
+use crate::{
+    plan,
+    session::{Geometry, Session},
+};
+use serde::Deserialize;
+use std::{
+    panic::{catch_unwind, AssertUnwindSafe},
+    ptr, slice,
+};
+
+pub struct Handle {
+    session: Option<Session>,
+    geometry: Option<Geometry>,
+    output: Vec<u8>,
+    pipeline: Option<crate::frames::Pipeline>,
+    manual: bool,
+}
+#[no_mangle]
+pub extern "C" fn rc_session_new() -> *mut Handle {
+    Box::into_raw(Box::new(Handle {
+        session: Some(Session::default()),
+        geometry: None,
+        output: vec![],
+        pipeline: None,
+        manual: false,
+    }))
+}
+/// # Safety
+/// Free a live handle once, never concurrently with any other call.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_free(h: *mut Handle) {
+    if !h.is_null() {
+        drop(Box::from_raw(h));
+    }
+}
+/// # Safety
+/// Pass an exclusive live handle and a valid UTF-8 JSON buffer. Geometry stays until replaced.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_geometry(h: *mut Handle, src: *const u8, len: usize) -> i32 {
+    let Some(h) = h.as_mut() else {
+        return -1;
+    };
+    if src.is_null() || len > 65536 || h.session.is_none() || h.pipeline.is_some() {
+        return -1;
+    }
+    match serde_json::from_slice(slice::from_raw_parts(src, len)) {
+        Ok(g) => {
+            h.geometry = Some(g);
+            0
+        }
+        Err(_) => -1,
+    }
+}
+/// # Safety
+/// Pass an exclusive live handle and `count` aligned triples (or null when count=0).
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_push(
+    h: *mut Handle,
+    t: f64,
+    raw: *const f64,
+    count: usize,
+) -> i32 {
+    let Some(h) = h.as_mut() else {
+        return -1;
+    };
+    if h.pipeline.is_some() || count > 8 || count > 0 && (raw.is_null() || !raw.is_aligned()) {
+        return -1;
+    }
+    let points = if count == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(raw.cast::<[f64; 3]>(), count)
+    };
+    let Some(s) = h.session.as_mut() else {
+        return -1;
+    };
+    h.manual = true;
+    let g = h.geometry.get_or_insert_with(Geometry::default);
+    match catch_unwind(AssertUnwindSafe(|| s.observe(t, g, points))) {
+        Ok(Ok(())) => 0,
+        _ => {
+            h.session = None;
+            -1
+        }
+    }
+}
+/// # Safety
+/// Valid exclusive session, padded BGRA rows and a synchronous predictor. The
+/// predictor must not retain or alias any buffer, unwind or re-enter this session.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_bgra(
+    h: *mut Handle,
+    t: f64,
+    w: u32,
+    height: u32,
+    src: *const u8,
+    len: usize,
+    stride: usize,
+    model: *mut std::ffi::c_void,
+    predict: Option<crate::frames::Predict>,
+) -> i32 {
+    let (Some(h), Some(predict)) = (h.as_mut(), predict) else {
+        return -1;
+    };
+    if h.manual || h.geometry.is_some() || src.is_null() || len > isize::MAX as usize {
+        return -1;
+    }
+    let Some(session) = h.session.as_mut() else {
+        return -1;
+    };
+    if h.pipeline.is_none() {
+        h.pipeline = crate::frames::Pipeline::new(w as usize, height as usize);
+    }
+    let Some(pipeline) = h.pipeline.as_mut() else {
+        return -1;
+    };
+    if !pipeline.matches(w, height) {
+        return -1;
+    }
+    match catch_unwind(AssertUnwindSafe(|| {
+        pipeline.push(
+            session,
+            t,
+            slice::from_raw_parts(src, len),
+            stride,
+            model,
+            predict,
+        )
+    })) {
+        Ok(Ok(cut)) => i32::from(cut),
+        _ => {
+            h.session = None;
+            -1
+        }
+    }
+}
+#[derive(Deserialize)]
+struct Final {
+    duration: f64,
+    #[serde(default)]
+    cuts: Vec<f64>,
+    #[serde(default)]
+    impacts: Vec<f64>,
+    #[serde(default)]
+    gap: f64,
+}
+/// # Safety
+/// Pass a live exclusive handle, valid JSON bytes, and a disjoint writable length pointer.
+/// Output is borrowed until the next result call or handle destruction.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_result(
+    h: *mut Handle,
+    operation: u32,
+    src: *const u8,
+    len: usize,
+    out: *mut usize,
+) -> *const u8 {
+    if out.is_null() || !out.is_aligned() {
+        return ptr::null();
+    }
+    *out = 0;
+    let Some(h) = h.as_mut() else {
+        return ptr::null();
+    };
+    if src.is_null() || len > isize::MAX as usize {
+        return ptr::null();
+    }
+    let bytes = slice::from_raw_parts(src, len);
+    let result = catch_unwind(AssertUnwindSafe(|| -> Option<Vec<u8>> {
+        match operation {
+            0 => {
+                let mut args: Final = serde_json::from_slice(bytes).ok()?;
+                if let Some(p) = h.pipeline.take() {
+                    args.cuts = p.cuts;
+                }
+                let result = h
+                    .session
+                    .take()?
+                    .finish(args.duration, args.cuts, args.impacts, args.gap)
+                    .ok()?;
+                serde_json::to_vec(&result).ok()
+            }
+            1 => {
+                let request: plan::Request = serde_json::from_slice(bytes).ok()?;
+                serde_json::to_vec(&request.build().ok()?).ok()
+            }
+            _ => None,
+        }
+    }));
+    if let Ok(Some(data)) = result {
+        h.output = data;
+        *out = h.output.len();
+        return h.output.as_ptr();
+    }
+    ptr::null()
+}
+#[test]
+fn no_geometry_no_fault() {
+    unsafe {
+        let h = rc_session_new();
+        let input = br#"{"duration":1}"#;
+        let mut len = 0;
+        for i in 0..15 {
+            let raw = [0.1 + 0.03 * i as f64, 0.5, 0.95];
+            assert_eq!(rc_session_push(h, i as f64 * 0.04, raw.as_ptr(), 1), 0);
+        }
+        let p = rc_session_result(h, 0, input.as_ptr(), input.len(), &mut len);
+        assert!(!p.is_null());
+        let result: serde_json::Value =
+            serde_json::from_slice(slice::from_raw_parts(p, len)).unwrap();
+        assert_eq!(result["tracks"].as_array().unwrap().len(), 1);
+        assert_eq!(result["rally_events"], serde_json::json!([]));
+        assert_eq!(rc_session_push(h, 1., ptr::null(), 0), -1);
+        rc_session_free(h);
+    }
+}

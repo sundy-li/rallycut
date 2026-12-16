@@ -4,6 +4,33 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+// One ordered session per video. No geometry by default. Set geometry before
+// its first scored frame and on every change, including clears and cuts.
+// JSON: {"shot":0,"start":0,"method":"unavailable","bounds":[],"net":[]}
+typedef struct Handle RcSession;
+RcSession *rc_session_new(void);
+void rc_session_free(RcSession *session);
+int32_t rc_session_geometry(RcSession *session, const uint8_t *json, size_t bytes);
+// Original PTS in seconds and 0..8 normalized x,y,confidence triples.
+int32_t rc_session_push(RcSession *session, double pts, const double *points, size_t count);
+// Alternative to geometry/push: packed BGRA rows (including padding), fixed
+// dimensions divisible by 128 and 72. Session detects cuts, no table assumed.
+// Synchronous FP32 callback: [1,9,288,512] -> [1,3,288,512], 0 on success.
+// Do not retain buffers or re-enter. Return: 0 normal, 1 cut, -1 error (abort).
+typedef int32_t (*RcPredict)(void *, float *, int32_t, float *);
+#ifdef RC_WITH_ORT
+// Host-verified absolute paths, UTF-8. CPU provider, one window per call.
+void *rc_ort_open(const char *runtime_library, const char *model);
+int32_t rc_ort_predict(void *, float *, int32_t, float *);
+void rc_ort_close(void *);
+#endif
+int32_t rc_session_bgra(RcSession *, double pts, uint32_t width, uint32_t height,
+                        const uint8_t *, size_t bytes, size_t stride, void *, RcPredict);
+// 0: finalize once: {"duration":30,"cuts":[],"impacts":[],"gap":0}
+// 1: plan: {"duration":30,"rallies":[...],"pre_roll":1,"post_roll":1}
+// Borrowed UTF-8 JSON; copy before next result or free. NULL on error.
+const uint8_t *rc_session_result(RcSession *session, uint32_t operation,
+                                 const uint8_t *json, size_t bytes, size_t *out_bytes);
 // One caller per context. Recreate on size changes. No buffers retained.
 typedef struct FrameContext RcFrame;
 RcFrame *rc_frame_new(uint32_t width, uint32_t height);

@@ -3,6 +3,11 @@ use crate::affine::{HEIGHT, WIDTH};
 const FRAME: usize = WIDTH * HEIGHT * 3;
 const CAPACITY: usize = 4 * 3;
 
+pub fn bytes(values: &[f32]) -> &[u8] {
+    // SAFETY: initialized f32 has no padding; borrow cannot outlive values.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), std::mem::size_of_val(values)) }
+}
+
 /// Contiguous N x 9 x H x W. Keep the exact FP32 operation order of
 /// pretrained.normalize_input; reciprocal multiplication can change rounding.
 pub struct Normalizer(Vec<f32>);

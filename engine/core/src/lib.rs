@@ -1,13 +1,25 @@
 //! Shared local algorithms. Decoders and inference backends live in platform hosts.
+pub mod activity;
 pub mod affine;
 pub mod audio;
 pub mod batch;
 mod ffi;
+mod frames;
 mod motion;
+#[cfg(feature = "ort")]
+pub mod onnx;
+#[cfg(feature = "ort")]
+mod ort_ffi;
 pub mod peaks;
+pub mod plan;
 pub mod play_area;
+pub mod rallies;
+pub mod serves;
+pub mod session;
+mod session_ffi;
 pub mod tracking;
 pub mod transits;
+pub mod validity;
 pub use motion::Monitor;
 const N: usize = 32 * 18;
 type Thumb = [u8; N];

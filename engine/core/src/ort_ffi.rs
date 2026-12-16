@@ -1,0 +1,59 @@
+//! The host supplies trusted local files; no automatic installation or downloads.
+use crate::onnx::Model;
+use std::{
+    ffi::{c_char, CStr},
+    panic::{catch_unwind, AssertUnwindSafe},
+    ptr, slice,
+};
+/// # Safety
+/// Both arguments must point to valid NUL-terminated local UTF-8 paths.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ort_open(library: *const c_char, model: *const c_char) -> *mut Model {
+    if library.is_null() || model.is_null() {
+        return ptr::null_mut();
+    }
+    catch_unwind(|| {
+        let library = CStr::from_ptr(library).to_str().ok()?;
+        let path = CStr::from_ptr(model).to_str().ok()?;
+        Model::open(library.as_ref(), path.as_ref())
+            .ok()
+            .map(|m| Box::into_raw(Box::new(m)))
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}
+/// # Safety
+/// Exclusive handle, buffers as specified by RcPredict, n=1.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ort_predict(
+    model: *mut Model,
+    input: *mut f32,
+    n: i32,
+    output: *mut f32,
+) -> i32 {
+    let Some(m) = model.as_mut() else {
+        return -1;
+    };
+    if n != 1 || input.is_null() || output.is_null() {
+        return -1;
+    }
+    match catch_unwind(AssertUnwindSafe(|| {
+        m.predict(
+            slice::from_raw_parts(input, 9 * 288 * 512),
+            1,
+            slice::from_raw_parts_mut(output, 3 * 288 * 512),
+        )
+    })) {
+        Ok(Ok(())) => 0,
+        _ => -1,
+    }
+}
+/// # Safety
+/// Close the live exclusive handle once, after all predictions have returned.
+#[no_mangle]
+pub unsafe extern "C" fn rc_ort_close(model: *mut Model) {
+    if !model.is_null() {
+        drop(Box::from_raw(model));
+    }
+}

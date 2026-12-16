@@ -1,7 +1,7 @@
 //! Display-only classification. Never exclude marked tracks from rally evidence.
 use crate::{tracking::Track, transits::ball_runs};
 
-fn q(mut values: Vec<f64>, fraction: f64) -> f64 {
+pub(crate) fn q(mut values: Vec<f64>, fraction: f64) -> f64 {
     let i = ((values.len() - 1) as f64 * fraction) as usize;
     *values.select_nth_unstable_by(i, f64::total_cmp).1
 }

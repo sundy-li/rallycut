@@ -32,7 +32,7 @@ fn main() -> Result<()> {
         model.predict(&mut input, n, &mut output)?;
         writer.write_all(&start.elapsed().as_secs_f64().to_le_bytes())?;
         if header[1] != 0 {
-            writer.write_all(native::bytes(&output[..n * OUTPUT]))?;
+            writer.write_all(rallycut_core::batch::bytes(&output[..n * OUTPUT]))?;
         }
         writer.flush()?;
     }

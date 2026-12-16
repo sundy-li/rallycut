@@ -1,9 +1,40 @@
 //! Model is created and destroyed on its owner thread. Two FP32 slots allow
 //! CPU preprocessing of the next batch while Core ML reads the previous one.
-use crate::{
-    batch::Normalizer,
-    native::{self, Model, OUTPUT},
-};
+use crate::batch::Normalizer;
+const OUTPUT: usize = 3 * 288 * 512;
+enum Backend {
+    #[cfg(feature = "coreml")]
+    Apple(crate::native::Model),
+    #[cfg(feature = "ort")]
+    Onnx(Box<rallycut_core::onnx::Model>),
+}
+impl Backend {
+    fn load(path: &str) -> Result<Self> {
+        #[cfg(feature = "ort")]
+        if path.ends_with(".onnx") {
+            let library =
+                std::env::var_os("RALLYCUT_ORT_LIBRARY").context("missing RALLYCUT_ORT_LIBRARY")?;
+            return Ok(Self::Onnx(Box::new(rallycut_core::onnx::Model::open(
+                std::path::Path::new(&library),
+                path.as_ref(),
+            )?)));
+        }
+        #[cfg(feature = "coreml")]
+        {
+            Ok(Self::Apple(crate::native::Model::load(path)?))
+        }
+        #[cfg(not(feature = "coreml"))]
+        anyhow::bail!("expected .onnx model")
+    }
+    fn predict(&mut self, input: &mut [f32], n: usize, output: &mut [f32]) -> Result<()> {
+        match self {
+            #[cfg(feature = "coreml")]
+            Self::Apple(m) => m.predict(input, n, output),
+            #[cfg(feature = "ort")]
+            Self::Onnx(m) => m.predict(input, n, output),
+        }
+    }
+}
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{
@@ -12,7 +43,9 @@ use std::{
     time::Instant,
 };
 
-type Frames = Vec<(usize, f64, usize)>;
+use rallycut_core::session::{Geometry, Session};
+use std::sync::Arc;
+type Frames = Vec<(usize, f64, Arc<Geometry>)>;
 fn tracks(rows: &[rallycut_core::tracking::Track]) -> Vec<(u64, &[[f64; 4]])> {
     rows.iter()
         .map(|tr| (tr.id, tr.points.as_slice()))
@@ -26,6 +59,7 @@ pub struct Stats {
     pub points: Vec<Vec<[f64; 3]>>,
     pub count: usize,
     pub ended: Option<Instant>,
+    pub session: Session,
 }
 
 pub struct Forward {
@@ -36,8 +70,25 @@ pub struct Forward {
     spare: Option<Normalizer>,
     pub failed: bool,
 }
+pub fn check(path: &str) -> Result<()> {
+    let mut model = Backend::load(path)?;
+    let mut input = Normalizer::new();
+    let mut out = vec![f32::NAN; 4 * OUTPUT];
+    model.predict(input.storage(), 1, &mut out)?;
+    ensure!(
+        out[..OUTPUT].iter().all(|v| v.is_finite()),
+        "invalid model self-test"
+    );
+    Ok(())
+}
 impl Forward {
-    pub fn new(path: String, serial: bool, audit: bool) -> Result<Self> {
+    pub fn new(
+        path: String,
+        serial: bool,
+        audit: bool,
+        preview: bool,
+        job: Option<(String, f64)>,
+    ) -> Result<Self> {
         let (send, jobs) = sync_channel::<Job>(1);
         let (recycle, free) = sync_channel(2);
         recycle
@@ -46,16 +97,15 @@ impl Forward {
             .context("buffer initialization")?;
         let (ready, wait) = sync_channel(0);
         let handle = thread::Builder::new()
-            .name("coreml".into())
+            .name("inference".into())
             .spawn(move || {
-                let model = Model::load(&path)?;
+                let mut model = Backend::load(&path)?;
                 let mut output = vec![0.; 4 * OUTPUT];
                 let mut stats = Stats::default();
                 ready.send(())?;
                 let mut peaks = crate::peaks::Peaks::default();
-                let mut tracker = rallycut_core::tracking::Tracker::default();
-                let mut streaming = false;
-                let mut accepted=Vec::new();
+                let mut next=0.;let mut sent=0;let mut cuts=vec![];let mut shot=0;
+                let mut refresh=Instant::now();let mut rallies=vec![];
                 for (mut slot, n, size, frames) in jobs {
                     let start = Instant::now();
                     model.predict(slot.storage(), n, &mut output)?;
@@ -74,42 +124,46 @@ impl Forward {
                                 && valid.iter().all(|v| v.is_finite()),
                             "invalid detection batch"
                         );
-                        streaming = true;
-                        let done: Vec<_> = frames
-                            .iter()
-                            .zip(&stats.points)
-                            .map(|(&(_, t, shot), row)| tracker.observe(t, shot, row))
-                            .collect();
-                        let frames: Vec<_> = frames.iter().map(|&(i, t, _)| (i, t)).collect();
-                        let wire:Vec<_>=done.iter().map(|rows|tracks(rows)).collect();
-                        let mut out = std::io::stdout().lock();
-                        writeln!(
-                            out,
-                            "{}",
-                            serde_json::json!({"frames":frames,"points":stats.points,"tracks":wire})
-                        )?;
-                        out.flush()?;
-                        accepted.extend(done.into_iter().flatten());
+                        let mut ranges = Vec::new();
+                        for ((_,t,g),row) in frames.iter().zip(&stats.points){
+                            let from=stats.session.accepted().len();
+                            if g.shot!=shot {cuts.push(g.start);shot=g.shot;}
+                            stats.session.observe(*t,g,row)?;
+                            ranges.push(from..stats.session.accepted().len());
+                        }
+                        if let Some((id,duration))=&job {
+                            let t=frames.last().context("empty window")?.1;
+                            if t>=next {
+                                next=t+2.;let now=Instant::now();
+                                if now>=refresh {
+                                    rallies=stats.session.preview(t,cuts.clone());
+                                    refresh=Instant::now()+now.elapsed()*30;
+                                }
+                                let rows:Vec<_>=stats.session.accepted()[sent..].iter().map(|r|r.wire(false)).collect();
+                                sent=stats.session.accepted().len();
+                                let mut out=std::io::stdout().lock();
+                                writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"progress","progress":(t/duration).min(0.99),"message":"Rust / Core ML"}))?;
+                                writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"candidates","processed_seconds":t,"rallies":rallies,"tracks":rows,"table_bounds":[]}))?;out.flush()?;
+                            }
+                        }
+                        if preview {
+                            let frames:Vec<_>=frames.iter().map(|(i,t,_)|(*i,*t)).collect();
+                            let wire:Vec<_>=ranges.into_iter().map(|r|tracks(&stats.session.accepted()[r])).collect();
+                            let mut out=std::io::stdout().lock();
+                            writeln!(out,"{}",serde_json::json!({"frames":frames,"points":stats.points,"tracks":wire}))?;
+                            out.flush()?;
+                        }
                         stats.points.clear();
                     }
                     if audit {
                         ensure!(valid.iter().all(|v| v.is_finite()), "non-finite heatmap");
                         stats
                             .hashes
-                            .push(format!("{:x}", Sha256::digest(native::bytes(valid))));
+                            .push(format!("{:x}", Sha256::digest(crate::batch::bytes(valid))));
                     }
                     if recycle.send(slot).is_err() {
                         break;
                     }
-                }
-                if streaming {
-                    let start=accepted.len();
-                    accepted.extend(tracker.finish());
-                    let marked=rallycut_core::play_area::off_play_tracks(&accepted);
-                    println!(
-                        "{}",
-                        serde_json::json!({"tail_tracks":tracks(&accepted[start..]),"off_play":marked})
-                    );
                 }
                 stats.ended = Some(Instant::now());
                 Ok(stats)

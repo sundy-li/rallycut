@@ -1,4 +1,4 @@
-//! Private experiment; the Python driver verifies the package sidecar.
+//! Core ML bridge for local, converted BlurBall packages.
 use anyhow::{ensure, Context, Result};
 use std::{
     ffi::{c_char, c_void, CString},
@@ -45,8 +45,4 @@ impl Model {
         ensure!(status == 0, "Core ML prediction error {status}");
         Ok(())
     }
-}
-pub fn bytes(values: &[f32]) -> &[u8] {
-    // SAFETY: initialized f32 has no padding; borrow cannot outlive values.
-    unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), std::mem::size_of_val(values)) }
 }

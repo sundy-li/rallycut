@@ -44,7 +44,7 @@ if [[ ! -f $prefix/.ready-v2 ]]; then
 fi
 export FFMPEG_DIR="$prefix"
 cd "$root/engine"
-features=(--no-default-features)
+features=(--features ort)
 if [[ $target == *darwin ]]; then
   features=(--features coreml)
   export RUSTFLAGS="-C link-arg=-Wl,-rpath,@executable_path"
