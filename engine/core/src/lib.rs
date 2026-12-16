@@ -6,6 +6,7 @@ mod ffi;
 mod motion;
 pub mod peaks;
 pub mod tracking;
+pub mod transits;
 pub use motion::Monitor;
 const N: usize = 32 * 18;
 type Thumb = [u8; N];
