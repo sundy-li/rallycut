@@ -6,6 +6,18 @@ name = "rallycut-decode-bench"
 version = "0.1.0"
 edition = "2021"
 publish = false
+default-run = "rallycut-decode-bench"
+
+[features]
+coreml = ["dep:cc"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[[bin]]
+name = "coreml-bench"
+path = "src/coreml_bench.rs"
+required-features = ["coreml"]
 
 [dependencies]
 ffmpeg-next = { version = "8", default-features = false, features = ["format", "software-scaling"] }

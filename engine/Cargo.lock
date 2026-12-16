@@ -266,6 +266,7 @@ name = "rallycut-decode-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cc",
  "ffmpeg-next",
  "serde_json",
  "sha2",

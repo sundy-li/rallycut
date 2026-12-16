@@ -4,6 +4,25 @@
 
 统一微测：M5 Max，默认 demo 前 120 帧，Core ML 子进程，先依次对前 4/1/2/3/6/7 个窗口取热图哈希，再循环 10 批完整输入，每轮 30 批、5 轮取 FPS 中位数。只计 `predict_heatmaps`，不代表整片速度。下方历史回放不适用于新源码，L0 需重建。
 
+以后每项实测记录：基线提交与路径、素材和区间、硬件及参数、计时边界、旧值 → 新值、绝对差和百分比、等价性检查、是否采用。吞吐提升 = 新/旧 − 1；耗时节省 = 1 − 新/旧。无可比历史数据时同轮重测参考路径；不能比较则说明原因，不跨阶段累加收益。`git log --oneline -- docs/throughput.md` 可定位对应实验提交。
+
+### 2026-12-16 · 16 Rust 经 Objective-C 调用原生 Core ML（独立实验）
+
+基线 `ae9419a` 的 `vision/backends.py:CoreMLBackend.predict` 加复制到预分配输出，对比 Rust `coreml-bench` 同步预测并写回 FP32 缓冲。M5 Max，macOS 15+，同一经 `sidecar_ok` 核验的本地包、ALL 计算单元，输入为各片前 120 帧预归一化的 FP32，返回主机 FP32 热图。Python / 原生 / 原生 / Python，每段 20 批，每批 4 窗共 12 帧，每端累计 480 帧。原生计时在进程内部，排除传输；两端均不计解码、归一化、测试 IPC、启动和取峰。不是第 15 项的预处理 FPS，也不是桌面总速度。
+
+| 素材 | Python → 原生 FPS | 差值 / 提升 | 等量前向耗时节省 | 批 P50 / P95 ms（旧 → 新） |
+|---|---:|---:|---:|---|
+| 公开 demo | 771.43 → 822.79 | +51.36 / +6.66% | 6.24% | 15.78 / 16.26 → 14.37 / 15.42 |
+| 0041 | 776.74 → 822.89 | +46.15 / +5.94% | 5.61% | 15.59 / 16.10 → 14.41 / 15.59 |
+
+两片各验 10 个满批及 1/2/3 窗尾批，46 窗（含重复输入），有限值、FP32 位模式均一致。模型初始化（不含框架导入）demo 370.74 → 358.69 ms（−12.05），0041 381.29 → 375.23 ms（−6.06）；首次调用 103.73 → 88.65 ms、111.09 → 76.64 ms。启动每配置仅一次且 Python 先加载，缓存可能偏向后者。保留实验，不替换生产路径。
+
+```bash
+cargo build --manifest-path engine/Cargo.toml --release --locked --features coreml --bin coreml-bench
+.venv/bin/python scripts/benchmark_coreml_native.py
+.venv/bin/python scripts/benchmark_coreml_native.py --video "$VIDEO"
+```
+
 ### 2026-12-16 · 15 Rust FP32 归一化（实验引擎）
 
 基于 `0626e73`，复用 20.25 MiB 浮点工作区，按 RGB 通道依次执行 FP32 除 255、减均值、除标准差，尾批只暴露有效窗口。按 14 构建后，`.venv/bin/python scripts/benchmark_batches.py --video "$VIDEO" --fraction 1/10 --fp32`，另测 `1/5`。Python 正式 `DetectionRun` 批次经 `pretrained.normalize_input` 转为小端 FP32，逐批 SHA-256、帧序与 Rust 一致，PTS 偏差 <1 µs。公开 demo 全片（2 次切镜、74 批、尾批 1 窗）uint8 和 FP32 均通过。
