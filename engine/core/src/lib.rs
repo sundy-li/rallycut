@@ -20,6 +20,7 @@ pub mod rallies;
 pub mod serves;
 pub mod session;
 mod session_ffi;
+pub mod surface;
 pub mod table;
 pub mod tracking;
 pub mod transits;

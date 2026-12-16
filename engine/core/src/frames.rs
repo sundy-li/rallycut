@@ -12,6 +12,7 @@ const FRAME: usize = WIDTH * HEIGHT * 3;
 pub type Predict = unsafe extern "C" fn(*mut c_void, *mut f32, i32, *mut f32) -> i32;
 pub struct Pipeline {
     monitor: Monitor,
+    surface: crate::surface::SurfaceMonitor,
     affine: Affine,
     chw: Vec<u8>,
     packed: Vec<u8>,
@@ -36,6 +37,7 @@ impl Pipeline {
         }
         Some(Self {
             monitor: Monitor::new(w, h)?,
+            surface: Default::default(),
             affine: Affine::new(w as u32, h as u32),
             chw: vec![0; FRAME],
             packed: vec![0; w * h * 3],
@@ -82,6 +84,9 @@ impl Pipeline {
             self.cuts.push(t);
             self.recent.clear();
         }
+        let geometry = self
+            .surface
+            .observe(t, cut, &self.packed, self.width, self.height);
         rgb_chw(
             self.affine.apply(&self.packed, self.width * 3),
             &mut self.chw,
@@ -95,15 +100,7 @@ impl Pipeline {
         if self.batch.duplicates != prev {
             return Ok(cut);
         }
-        self.recent.push_back((
-            id,
-            t,
-            Geometry {
-                shot: self.cuts.len(),
-                start: *self.cuts.last().unwrap_or(&0.),
-                ..Geometry::default()
-            },
-        ));
+        self.recent.push_back((id, t, geometry.clone()));
         if self.recent.len() == 3 {
             let mut status = -1;
             self.batch.flush(&mut |ids, bytes| {

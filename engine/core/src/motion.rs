@@ -3,7 +3,7 @@ use rustfft::{num_complex::Complex32 as C, FftPlanner};
 const W: usize = 128;
 const H: usize = 72;
 
-fn probe(data: &[u8], w: usize, h: usize) -> Vec<f32> {
+pub(crate) fn probe(data: &[u8], w: usize, h: usize) -> Vec<f32> {
     let (dx, dy) = (w / W, h / H);
     let mut out = vec![0.; W * H];
     for (i, v) in out.iter_mut().enumerate() {
@@ -39,7 +39,7 @@ fn fft(a: &mut [C], p: &mut FftPlanner<f32>, inverse: bool) {
         }
     }
 }
-fn shift(a: &[f32], b: &[f32]) -> (f32, f32) {
+pub(crate) fn shift(a: &[f32], b: &[f32]) -> (f32, f32) {
     let mut planner = FftPlanner::new();
     let mut spectrum = |v: &[f32]| {
         let mut z: Vec<_> = v
