@@ -29,6 +29,9 @@ public final class Smoke {
                 System.out.println("seconds=" + seconds + " result=" + new java.math.BigInteger(1, digest).toString(16));
                 JSONObject result = new JSONObject(new String(output, StandardCharsets.UTF_8));
                 int frames = result.getInt("sampled_frames");
+                int impacts = result.optInt("audio_impacts", -1);
+                if (args[1].equals("0") ? impacts < 1 : impacts != -1) throw new AssertionError("Unexpected audio: " + impacts);
+                System.out.println("audio impacts=" + impacts);
                 if (frames < 3 || reports[0] < 2) throw new AssertionError(result.toString());
                 String request = "{\"duration\":5,\"rallies\":[{\"selected\":true,\"id\":\"a\",\"start\":1,\"end\":3}]}";
                 byte[] plan = engine.plan(request.getBytes(StandardCharsets.UTF_8));

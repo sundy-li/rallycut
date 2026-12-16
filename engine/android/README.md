@@ -20,7 +20,7 @@ LocalVideo(runtime.absolutePath, model.absolutePath).use { engine ->
 
 一次实例只分析一条视频。进度回调运行在分析线程，按视频时间约 250 ms 节流，不代表已经完成。其他线程调用 `cancel()` 可在当前帧处理后中断，抛出 `InterruptedException`，不返回部分结果。`close()` 释放资源；不要在回调内关闭。`plan` 只生成剪辑计划，不编码视频。
 
-当前支持无旋转、固定分辨率、宽为 128 倍数且高为 72 倍数的有限范围 BT.601/709 YUV420 视频。MediaCodec 由系统选取，未保证硬解；推理为 ORT CPU；Android 尚未接入音频提取。仅分析本地文件，不请求网络权限。
+当前支持无旋转、固定分辨率、宽为 128 倍数且高为 72 倍数的有限范围 BT.601/709 YUV420 视频。MediaCodec 由系统选取，未保证硬解；推理为 ORT CPU；先用 MediaCodec 提取首条可选音轨，按 PCM16 时间戳送入共享 Rust 冲击检测，结果 `audio_impacts` 为音频冲击数，不等于击球数。无音轨或解码失败时仅使用视觉证据，不输出此字段。仅分析本地文件，不请求网络权限。
 
 ## 模拟器测试
 

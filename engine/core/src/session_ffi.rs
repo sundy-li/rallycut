@@ -15,6 +15,7 @@ pub struct Handle {
     output: Vec<u8>,
     pipeline: Option<crate::frames::Pipeline>,
     manual: bool,
+    audio: Option<crate::audio::Stream>,
 }
 #[no_mangle]
 pub extern "C" fn rc_session_new() -> *mut Handle {
@@ -24,6 +25,7 @@ pub extern "C" fn rc_session_new() -> *mut Handle {
         output: vec![],
         pipeline: None,
         manual: false,
+        audio: None,
     }))
 }
 /// # Safety
@@ -175,8 +177,46 @@ unsafe fn push_frame(
         }
     }
 }
+/// # Safety
+/// Exclusive session; data points to len readable interleaved PCM16LE bytes.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_pcm(
+    h: *mut Handle,
+    pts: f64,
+    rate: u32,
+    channels: u32,
+    data: *const u8,
+    len: usize,
+) -> i32 {
+    let Some(h) = h.as_mut() else {
+        return -1;
+    };
+    if h.session.is_none() || data.is_null() || len == 0 || len > isize::MAX as usize {
+        return -1;
+    }
+    match catch_unwind(AssertUnwindSafe(|| {
+        h.audio
+            .get_or_insert_with(|| crate::audio::Stream::new(rate, pts))
+            .feed(
+                pts,
+                rate,
+                channels as usize,
+                slice::from_raw_parts(data, len),
+            )
+    })) {
+        Ok(Ok(())) => 0,
+        _ => {
+            h.audio = None;
+            -1
+        }
+    }
+}
 #[derive(Deserialize)]
 struct Final {
+    #[serde(default)]
+    video_origin: f64,
+    #[serde(default)]
+    discard_audio: bool,
     duration: f64,
     #[serde(default)]
     cuts: Vec<f64>,
@@ -214,11 +254,26 @@ pub unsafe extern "C" fn rc_session_result(
                 if let Some(p) = h.pipeline.take() {
                     args.cuts = p.cuts;
                 }
-                let result = h
+                let audio = h.audio.take().filter(|_| !args.discard_audio);
+                let has_audio = audio.is_some();
+                if let Some(stream) = audio {
+                    args.impacts = stream
+                        .finish()
+                        .into_iter()
+                        .map(|t| t - args.video_origin)
+                        .filter(|&t| t >= 0. && t <= args.duration)
+                        .collect();
+                    args.impacts.sort_by(f64::total_cmp);
+                }
+                let count = args.impacts.len();
+                let mut result = h
                     .session
                     .take()?
                     .finish(args.duration, args.cuts, args.impacts, args.gap)
                     .ok()?;
+                if has_audio {
+                    result["audio_impacts"] = serde_json::json!(count);
+                }
                 serde_json::to_vec(&result).ok()
             }
             1 => {

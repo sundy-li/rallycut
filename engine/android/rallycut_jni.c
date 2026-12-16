@@ -37,6 +37,13 @@ JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,j
     }
     return rc_session_yuv420(v->session,pts,w,h,&src,v->model,rc_ort_predict);
 }
+JNIEXPORT jint JNICALL FN(pcm)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint rate,jint channels,jobject data){
+    Video *v=(Video*)(intptr_t)handle;
+    if (!v || !data) return -1;
+    jlong size=(*e)->GetDirectBufferCapacity(e,data);
+    if (size<=0) return -1;
+    return rc_session_pcm(v->session,pts,rate,channels,(*e)->GetDirectBufferAddress(e,data),size);
+}
 JNIEXPORT jbyteArray JNICALL FN(result)(JNIEnv *e,jclass cls,jlong handle,jint operation,jbyteArray json){
     Video *v=(Video*)(intptr_t)handle;
     if (!v || !json) return NULL;

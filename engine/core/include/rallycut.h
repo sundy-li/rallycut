@@ -31,6 +31,9 @@ typedef struct { const uint8_t *data; size_t length, row_stride, pixel_stride; }
 typedef struct { RcPlane planes[3]; uint32_t left, top, hd; } RcYuv;
 int32_t rc_session_yuv420(RcSession *, double pts, uint32_t width, uint32_t height,
                           const RcYuv *, void *, RcPredict);
+// Optional timestamped PCM16LE, interleaved. Pass video_origin (seconds) at finish.
+int32_t rc_session_pcm(RcSession *, double pts, uint32_t rate, uint32_t channels,
+                       const uint8_t *data, size_t length);
 // 0: finalize once: {"duration":30,"cuts":[],"impacts":[],"gap":0}
 // 1: plan: {"duration":30,"rallies":[...],"pre_roll":1,"post_roll":1}
 // Borrowed UTF-8 JSON; copy before next result or free. NULL on error.

@@ -18,6 +18,7 @@ public final class LocalVideo implements AutoCloseable {
     private static native long open(byte[] runtime, byte[] model);
     private static native int frame(long handle, double pts, int w, int h, int left, int top, boolean hd,
             ByteBuffer y, int ys, int yp, ByteBuffer u, int us, int up, ByteBuffer v, int vs, int vp);
+    private static native int pcm(long handle, double pts, int rate, int channels, ByteBuffer data);
     private static native byte[] result(long handle, int operation, byte[] request);
     private static native void closeNative(long handle);
     private long handle;
@@ -43,8 +44,18 @@ public final class LocalVideo implements AutoCloseable {
         if (frame(handle,seconds,w,h,crop.left,crop.top,hd,y,ys,yp,u,us,up,v,vs,vp)<0) throw new IOException("Frame or model failure");
     }
     public synchronized byte[] analyze(FileDescriptor source, Progress progress) throws IOException, InterruptedException {
-        if (used || handle==0) throw new IllegalStateException();
-        used=true;
+        if (used || handle == 0) throw new IllegalStateException();
+        used = true;
+        checkCancelled();
+        boolean discard = false;
+        try { decode(source, null, true, false); }
+        catch (IOException | IllegalStateException | IllegalArgumentException ex) {
+            discard = true;
+            android.util.Log.w("RallyCut", "Audio unavailable; using visual evidence only", ex);
+        }
+        return decode(source, progress, false, discard);
+    }
+    private byte[] decode(FileDescriptor source, Progress progress, boolean audio, boolean discard) throws IOException, InterruptedException {
         checkCancelled();
         long nextProgress = 0;
         MediaExtractor demux=new MediaExtractor(); MediaCodec codec=null;
@@ -53,12 +64,13 @@ public final class LocalVideo implements AutoCloseable {
             MediaFormat format=null;
             for(int i=0;i<demux.getTrackCount();i++) {
                 MediaFormat candidate=demux.getTrackFormat(i);
-                if(candidate.getString(MediaFormat.KEY_MIME).startsWith("video/")){format=candidate;demux.selectTrack(i);break;}
+                if(candidate.getString(MediaFormat.KEY_MIME).startsWith(audio ? "audio/" : "video/")){format=candidate;demux.selectTrack(i);break;}
             }
-            if(format==null || !format.containsKey(MediaFormat.KEY_DURATION)) throw new IOException("Missing video duration");
+            if(audio && format==null)return null;
+            if(!audio && (format==null || !format.containsKey(MediaFormat.KEY_DURATION))) throw new IOException("Missing video duration");
             if(format.containsKey(MediaFormat.KEY_ROTATION) && format.getInteger(MediaFormat.KEY_ROTATION)!=0) throw new IOException("Rotation unsupported");
-            long duration=format.getLong(MediaFormat.KEY_DURATION);
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+            long duration=audio ? 0 : format.getLong(MediaFormat.KEY_DURATION);
+            if(!audio)format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
             codec=MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
             codec.configure(format,null,null,0);codec.start();
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
@@ -77,6 +89,14 @@ public final class LocalVideo implements AutoCloseable {
                 idle=0;
                 try {
                     if(info.size>0 && (info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
+                        if(audio){
+                            MediaFormat fmt=codec.getOutputFormat(out);
+                            if(fmt.containsKey(MediaFormat.KEY_PCM_ENCODING) && fmt.getInteger(MediaFormat.KEY_PCM_ENCODING)!=android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                throw new IOException("Expected PCM16");
+                            ByteBuffer bytes=codec.getOutputBuffer(out);
+                            if(bytes==null || pcm(handle,info.presentationTimeUs/1e6,fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE),
+                                    fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT),bytes.slice())!=0) throw new IOException("Audio conversion failed");
+                        }else{
                         if(origin==Long.MIN_VALUE)origin=info.presentationTimeUs;
                         last=info.presentationTimeUs-origin;
                         MediaFormat fmt=codec.getOutputFormat(out);
@@ -88,12 +108,14 @@ public final class LocalVideo implements AutoCloseable {
                             progress.onFrame(last, duration);
                             nextProgress = last + 250000;
                         }
+                        }
                     }
                 } finally {codec.releaseOutputBuffer(out,false);}
                 if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)break;
             }
+            if(audio)return null;
             if(origin==Long.MIN_VALUE||last<duration-Math.max(1000000,duration/500))throw new IOException("Incomplete decode");
-            byte[] data=result(handle,0,("{\"duration\":"+duration/1e6+"}").getBytes(StandardCharsets.UTF_8));
+            byte[] data=result(handle,0,("{\"duration\":"+duration/1e6+",\"video_origin\":"+origin/1e6+",\"discard_audio\":"+discard+"}").getBytes(StandardCharsets.UTF_8));
             checkCancelled();
             if(data==null)throw new IOException("No analysis result");
             return data;
