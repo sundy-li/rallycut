@@ -26,19 +26,24 @@ else
 fi
 cd "$stage"
 echo '999ecfdb5b5a13e4097487773b6d71ce8a075408a237daab072e8f5e817bd78e  lib/arm64-v8a/libonnxruntime.so' | shasum -a 256 -c -
-"$tools/aapt2" compile --dir res -o resources.zip
-"$tools/aapt2" link -I "$api" -A assets --manifest AndroidManifest.xml -o app.apk resources.zip
+cp "$app/build.gradle" .
+echo 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }' > settings.gradle
+mkdir src
+cp "$app"/*.java src/
 source_url=''
 if [[ $embedded == false && ( -n ${RALLYCUT_HF_REPO:-} || -n ${RALLYCUT_HF_REVISION:-} ) ]]; then
   [[ ${RALLYCUT_HF_REPO:-} =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ && ${RALLYCUT_HF_REVISION:-} =~ ^[0-9a-fA-F]{40}$ ]] || { echo 'Expected public owner/repo and full 40-character revision' >&2; exit 2; }
   source_url="https://huggingface.co/$RALLYCUT_HF_REPO/resolve/$RALLYCUT_HF_REVISION/BlurBall.onnx"
 fi
 printf 'package org.rallycut.trial; final class ModelSource { static final String URL = "%s"; static final boolean EMBEDDED = %s; }\n' "$source_url" "$embedded" > ModelSource.java
-javac --release 17 -classpath "$api:sdk/classes.jar" -d classes ModelSource.java "$app/MainActivity.java" "$app/ModelStore.java"
-jar cf app.jar -C classes .
-"$tools/d8" --lib "$api" --min-api 24 --output . app.jar sdk/classes.jar
-zip -q app.apk classes.dex lib/arm64-v8a/*.so
-"$tools/zipalign" -f 4 app.apk aligned.apk
+mv ModelSource.java src/
+export ANDROID_HOME="$sdk"
+if [[ -z ${GRADLE:-} ]] && ! command -v gradle >/dev/null; then
+  cached=("$HOME"/.gradle/wrapper/dists/gradle-8.13-bin/*/gradle-8.13/bin/gradle)
+  GRADLE=${cached[0]}
+fi
+"${GRADLE:-gradle}" --stacktrace -Pandroid.useAndroidX=true assembleRelease
+cp build/outputs/apk/release/*-unsigned.apk aligned.apk
 key=$out/trial.jks
 if [[ ! -e $key ]]; then
   (umask 077; keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias trial -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=RallyCut Local Trial')

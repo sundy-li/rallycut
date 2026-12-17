@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' version '8.9.2' }
+repositories { google(); mavenCentral() }
+android {
+    namespace 'org.rallycut.trial'
+    compileSdk 35
+    defaultConfig { minSdk 24; targetSdk 34; versionCode 6; versionName '0.6.0-trial' }
+    packaging.jniLibs.keepDebugSymbols += ['**/*.so']
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        res.srcDirs = ['res']
+        assets.srcDirs = ['assets']
+        jniLibs.srcDirs = ['lib']
+    }
+    packaging.jniLibs.useLegacyPackaging = true
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation files('sdk/classes.jar')
+    implementation 'androidx.media3:media3-transformer:1.6.1'
+}

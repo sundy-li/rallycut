@@ -25,13 +25,27 @@ public final class MainActivity extends Activity {
     private File model;
     private Button choose, cancel, download, save;
     private byte[] pendingPlan;
+    private MovieExport movie;
+    private void exportMovie(Uri source,JSONArray segments)throws IOException{
+        movie=new MovieExport(this,jobs,new MovieExport.Callback(){
+            public void progress(int percent){progress.setProgress(percent*10);status.setText("正在导出 MP4 · "+percent+"%");}
+            public void done(String message){
+                movie=null;if(isDestroyed())return;
+                busy(false);save.setVisibility(View.VISIBLE);list.setEnabled(true);updateSelection();
+                status.setText(message);progress.setProgress(message.startsWith("已保存")?1000:0);
+            }
+        });
+        player.removeCallbacks(stopClip);player.pause();busy(true);list.setEnabled(false);
+        save.setVisibility(View.GONE);progress.setProgress(0);status.setText("正在准备导出…");
+        movie.start(source,segments);
+    }
     private static final int SAVE_PLAN=3;
     private void updateSelection(){
         int count=list.getCheckedItemCount();
-        save.setText("保存剪辑计划 JSON  ·  已选 "+count+" / "+list.getCount());
+        save.setText("导出  ·  已选 "+count+" / "+list.getCount());
         save.setEnabled(count>0);
     }
-    private void planDialog(JSONArray rallies,double duration){
+    private void planDialog(Uri source,JSONArray rallies,double duration){
         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
         EditText[] values={new EditText(this),new EditText(this)};
         String[] names={"发球前保留（秒）","结束后保留（秒）"};
@@ -40,8 +54,10 @@ public final class MainActivity extends Activity {
             values[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
             values[i].setText("0.5");fields.addView(values[i]);
         }
-        new AlertDialog.Builder(this).setTitle("保存剪辑计划").setMessage("保存原片时间段，不生成视频。每项可填 0 至 60 秒。")
-            .setView(fields).setNegativeButton("取消",null).setPositiveButton("选择保存位置",(dialog,which)->{
+        boolean gallery=android.os.Build.VERSION.SDK_INT>=29;
+        CheckBox json=new CheckBox(this);json.setText("仅保存 JSON 剪辑计划");json.setChecked(!gallery);json.setEnabled(gallery);fields.addView(json);
+        new AlertDialog.Builder(this).setTitle("导出所选回合").setMessage(gallery?"MP4 将保存到相册 Movies/RallyCut。":"相册导出需要 Android 10 或以上。")
+            .setView(fields).setNegativeButton("取消",null).setPositiveButton("继续",(dialog,which)->{
                 try {
                     double pre=Double.parseDouble(values[0].getText().toString());
                     double post=Double.parseDouble(values[1].getText().toString());
@@ -49,7 +65,9 @@ public final class MainActivity extends Activity {
                     for(int i=0;i<rallies.length();i++)rallies.getJSONObject(i).put("selected",list.isItemChecked(i));
                     JSONObject request=new JSONObject().put("duration",duration).put("pre_roll",pre).put("post_roll",post).put("rallies",rallies);
                     byte[] segments=LocalVideo.plan(request.toString().getBytes(StandardCharsets.UTF_8));
-                    request.put("segments",new JSONArray(new String(segments,StandardCharsets.UTF_8)));
+                    JSONArray clips=new JSONArray(new String(segments,StandardCharsets.UTF_8));
+                    if(gallery&&!json.isChecked()){exportMovie(source,clips);return;}
+                    request.put("segments",clips);
                     pendingPlan=request.toString(2).getBytes(StandardCharsets.UTF_8);
                     startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("application/json").putExtra(Intent.EXTRA_TITLE,"RallyCut-plan.json"),SAVE_PLAN);
@@ -133,7 +151,7 @@ public final class MainActivity extends Activity {
         download.setOnClickListener(v->promptDownload());
         choose=button(root,"",0xffb5d5ca);cancel=button(root,"取消",0xffffbc96);
         choose.setOnClickListener(v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ready?"video/*":"*/*"),ready?VIDEO:MODEL);});
-        cancel.setOnClickListener(v->{cancelled=true;LocalVideo session=active;if(session!=null)session.cancel();status.setText("正在取消…");});
+        cancel.setOnClickListener(v->{if(movie!=null){movie.cancel();return;}cancelled=true;LocalVideo session=active;if(session!=null)session.cancel();status.setText("正在取消…");});
         save=button(root,"",MINT);save.setVisibility(View.GONE);
         summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(true);cancel.setVisibility(View.GONE);
         jobs.execute(()->{
@@ -247,7 +265,7 @@ public final class MainActivity extends Activity {
                         list.setOnItemLongClickListener((p,v,i,id)->{player.removeCallbacks(stopClip);stopAt=ends[i];player.seekTo(starts[i]);player.start();player.postDelayed(stopClip,150);return true;});
                         if(!labels.isEmpty()){
                             save.setVisibility(View.VISIBLE);updateSelection();
-                            save.setOnClickListener(v->planDialog(rallies,durationUs[0]/1e6));
+                            save.setOnClickListener(v->planDialog(uri,rallies,durationUs[0]/1e6));
                         }
                     });
                 }
@@ -256,5 +274,5 @@ public final class MainActivity extends Activity {
         });
     }
     private static String clock(double sec){return String.format(Locale.ROOT,"%02d:%02d",(int)sec/60,(int)sec%60);}
-    @Override public void onDestroy(){cancelled=true;jobs.shutdownNow();player.removeCallbacks(stopClip);player.stopPlayback();super.onDestroy();}
+    @Override public void onDestroy(){cancelled=true;if(movie!=null){movie.cancel();jobs.shutdown();}else jobs.shutdownNow();player.removeCallbacks(stopClip);player.stopPlayback();super.onDestroy();}
 }

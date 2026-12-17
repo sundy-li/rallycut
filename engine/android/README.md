@@ -28,6 +28,12 @@ AAR 不请求网络权限。0.3.0 试用 APK 单独声明 INTERNET，只在用�
 
 0.4.0 增加可选 `hf-mirror.com` 镜像。仅为已获授权的公开 ONNX 仓库设置构建变量 `RALLYCUT_HF_REPO=owner/repo` 和 `RALLYCUT_HF_REVISION`（完整 40 位提交 ID），根目录文件名 `BlurBall.onnx`，再运行 `bash scripts/build-android-trial.sh`。未配置时不预填地址。勾选镜像后先请求同路径的镜像，传输或哈希失败则回到 `huggingface.co`。私有仓库不要勾选；带查询参数的地址、其他主机及 `main` 不可用于镜像。不会自动上传或创建仓库。
 
+## 0.6.0 相册导出
+
+试用 APK 额外使用 Gradle 8.13（`GRADLE` 可指定可执行路径）、AGP 8.9.2 和 AndroidX Media3 Transformer 1.6.1，首次构建需获取 Maven 依赖。AAR 不依赖 Media3。Android 10+ 分析后点击勾选回合，长按回看，点导出设置前后缓冲。默认将 Rust 计划的各时间段拼接为 H.264 MP4，有音轨时保留 AAC 音频，勾选仅 JSON 可跳过转码。旧系统仅提供计划。编码器由系统和 Media3 选择，不保证硬件加速。
+
+导出期间保持应用前台。使用缓存文件和 MediaStore 待发布项，需预留约两份成片空间。校验时长和音视频轨道后保存到 `Movies/RallyCut`，不会修改原片。独立模拟器上运行 `ANDROID_SERIAL=emulator-5580 bash scripts/test-android-export.sh` 测试取消、多段输出和完整解码，会安装试用版并在模拟器相册留下测试成片。
+
 ## 推理后端
 
 默认 `LocalVideo(runtime, model)` 使用 ORT CPU。Android 10 及以上可以显式构造 `LocalVideo(runtime, model, LocalVideo.Backend.NNAPI_STRICT)` 进行硬件试验。该路径关闭 NNAPI CPU 设备、ORT CPU 回退和 FP16 放宽，模型无法完整分配时抛出 IOException。若要改用 CPU，请关闭当前会话，从头重新分析，不能把 CPU 结果标为硬件加速。模拟器的示例驱动不等同于手机 GPU/NPU。
