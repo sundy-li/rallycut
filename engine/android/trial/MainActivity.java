@@ -75,6 +75,16 @@ public final class MainActivity extends Activity {
                 catch(Exception e){pendingPlan=null;status.setText("无法生成计划："+e.getMessage());}
             }).show();
     }
+    private void stageGpuPart(String suffix,int length,String expected)throws Exception{
+        File source=new File(getExternalFilesDir(null),"BlurBall.onnx"+suffix);
+        File target=new File(getFilesDir(),source.getName());
+        if(source.length()!=length)throw new IOException("缺少配套 GPU 模型");
+        byte[] data=new byte[length];
+        try(DataInputStream in=new DataInputStream(new FileInputStream(source))){in.readFully(data);}
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(data);
+        if(!String.format(Locale.ROOT,"%064x",new java.math.BigInteger(1,digest)).equals(expected))throw new IOException("GPU 模型校验失败");
+        try(FileOutputStream out=new FileOutputStream(target)){out.write(data);}
+    }
     private boolean ready;
     private String runtime(){return getApplicationInfo().nativeLibraryDir+"/libonnxruntime.so";}
     private ProgressBar progress;
@@ -139,7 +149,7 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         root.setPadding(dp(20),dp(12),dp(20),dp(8));setContentView(root);
-        text(root,"RallyCut   /   Android 试用版",21,MINT);
+        text(root,ModelSource.VULKAN?"RallyCut   /   GPU 实验版":"RallyCut   /   Android 试用版",21,MINT);
         text(root,"本机分析  ·  视频不上传  ·  支持音频辅助",13,0xffacc2bb);
         trace=new ImageView(this);root.addView(trace,-1,dp(160));trace.setVisibility(View.GONE);
         player=new VideoView(this);root.addView(player,-1,dp(178));player.setVisibility(View.GONE);
@@ -156,6 +166,14 @@ public final class MainActivity extends Activity {
         summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(true);cancel.setVisibility(View.GONE);
         jobs.execute(()->{
             try {
+                if(ModelSource.VULKAN){
+                    stageGpuPart(".param",20554,"56428a40d3c28aac29ff92d37859e9f8700b7072cbeaf37d82d7756ba9f5844c");
+                    stageGpuPart(".bin",5171016,"cad5abca7890d312216d4a101178e2a95dfdc57141f87d7827fc85f05746b560");
+                    try(LocalVideo check=new LocalVideo(runtime(),model.getAbsolutePath())){
+                        runOnUiThread(()->{ready=true;status.setText("Vulkan FP16 · 请选择横屏视频，识别结果可能与 CPU 不同");});
+                    }
+                    return;
+                }
                 int code=model.isFile()?LocalVideo.verifyModel(runtime(),model.getAbsolutePath()):-1;
                 if(code==-1 && ModelSource.EMBEDDED){
                     install(null,null,false);
@@ -168,7 +186,8 @@ public final class MainActivity extends Activity {
         });
     }
     private void busy(boolean running){
-        download.setVisibility(!ModelSource.EMBEDDED&&!running&&!ready?View.VISIBLE:View.GONE);
+        choose.setEnabled(!ModelSource.VULKAN||ready);
+        download.setVisibility(!ModelSource.VULKAN&&!ModelSource.EMBEDDED&&!running&&!ready?View.VISIBLE:View.GONE);
         choose.setText(ready?"选择视频并分析":"导入本地模型");choose.setVisibility(running?View.GONE:View.VISIBLE);
         cancel.setVisibility(running?View.VISIBLE:View.GONE);
         if(running)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

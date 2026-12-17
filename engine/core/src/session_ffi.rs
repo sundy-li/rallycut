@@ -14,6 +14,7 @@ pub struct Handle {
     geometry: Option<Geometry>,
     output: Vec<u8>,
     pipeline: Option<crate::frames::Pipeline>,
+    collector: Option<(*mut std::ffi::c_void, crate::frames::Collect)>,
     manual: bool,
     audio: Option<crate::audio::Stream>,
 }
@@ -24,9 +25,28 @@ pub extern "C" fn rc_session_new() -> *mut Handle {
         geometry: None,
         output: vec![],
         pipeline: None,
+        collector: None,
         manual: false,
         audio: None,
     }))
+}
+/// # Safety
+/// Register before the first frame. Model and collector must outlive the session.
+/// Submit must copy input before returning and retain no borrowed pointers.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_collector(
+    h: *mut Handle,
+    model: *mut std::ffi::c_void,
+    collect: Option<crate::frames::Collect>,
+) -> i32 {
+    let (Some(h), Some(collect)) = (h.as_mut(), collect) else {
+        return -1;
+    };
+    if h.pipeline.is_some() || h.session.is_none() || model.is_null() {
+        return -1;
+    }
+    h.collector = Some((model, collect));
+    0
 }
 /// # Safety
 /// Free a live handle once, never concurrently with any other call.
@@ -164,7 +184,8 @@ unsafe fn push_frame(
     let Some(pipeline) = h.pipeline.as_mut() else {
         return -1;
     };
-    if !pipeline.matches(w, height) {
+    pipeline.collector = h.collector;
+    if h.collector.is_some_and(|(m, _)| m != model) || !pipeline.matches(w, height) {
         return -1;
     }
     match catch_unwind(AssertUnwindSafe(|| {
@@ -211,6 +232,27 @@ pub unsafe extern "C" fn rc_session_pcm(
         }
     }
 }
+/// Move a completed audio stream without retaining a second session pointer.
+/// # Safety
+/// Both handles must be live, distinct and exclusively owned after worker join.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_take_audio(video: *mut Handle, audio: *mut Handle) -> i32 {
+    if video == audio {
+        return -1;
+    }
+    let (Some(dst), Some(src)) = (video.as_mut(), audio.as_mut()) else {
+        return -1;
+    };
+    if dst.session.is_none()
+        || dst.audio.is_some()
+        || src.session.is_none()
+        || src.pipeline.is_some()
+    {
+        return -1;
+    }
+    dst.audio = src.audio.take();
+    0
+}
 #[derive(Deserialize)]
 struct Final {
     #[serde(default)]
@@ -251,7 +293,8 @@ pub unsafe extern "C" fn rc_session_result(
         match operation {
             0 => {
                 let mut args: Final = serde_json::from_slice(bytes).ok()?;
-                if let Some(p) = h.pipeline.take() {
+                if let Some(mut p) = h.pipeline.take() {
+                    p.drain(h.session.as_mut()?).ok()?;
                     args.cuts = p.cuts;
                 }
                 let audio = h.audio.take().filter(|_| !args.discard_audio);

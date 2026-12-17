@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Explicit local ARM64 emulator only. No user footage or runtime downloads.
+# Local emulator by default; physical USB requires explicit serial confirmation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 serial=${ANDROID_SERIAL:?Set ANDROID_SERIAL to a local ARM64 emulator}
-[[ $serial =~ ^emulator-[0-9]+$ ]] || exit 2
+if [[ ! $serial =~ ^emulator-[0-9]+$ ]]; then
+  [[ $serial =~ ^[A-Za-z0-9_-]+$ && ${RALLYCUT_USB_SERIAL:-} == "$serial" ]] || exit 2
+  [[ $(adb -s "$serial" get-devpath) == usb:* ]] || exit 2
+fi
 backend=${RALLYCUT_BACKEND:-CPU}
 [[ $backend == CPU || $backend == NNAPI_STRICT ]] || exit 2
 [[ ${RALLYCUT_SILENT:-0} =~ ^[01]$ && ${RALLYCUT_FULL_DEMO:-0} =~ ^[01]$ ]] || exit 2

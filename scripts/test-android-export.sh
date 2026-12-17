@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ ${ANDROID_SERIAL:?} =~ ^emulator-[0-9]+$ ]] || exit 2
 export ANDROID_SERIAL
+if [[ ! ${ANDROID_SERIAL:?} =~ ^emulator-[0-9]+$ ]]; then
+  [[ $ANDROID_SERIAL =~ ^[A-Za-z0-9_-]+$ && ${RALLYCUT_USB_SERIAL:-} == "$ANDROID_SERIAL" ]] || exit 2
+  [[ $(adb get-devpath) == usb:* ]] || exit 2
+fi
+[[ -z $(adb shell pm path org.rallycut.exporttest) ]] || exit 2
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 tools=$sdk/build-tools/35.0.0
 api=$sdk/platforms/android-35/android.jar
 apk=build/release/RallyCut-trial-arm64.apk
-adb install -r "$apk"
+adb install --no-incremental -r "$apk"
 stage=$(mktemp -d)
-trap 'rm -rf "$stage"; adb uninstall org.rallycut.exporttest >/dev/null || true' EXIT
+trap 'rm -rf "$stage"' EXIT
 mkdir "$stage"/{classes,assets}
 cp site/public/media/rallycut-demo.mp4 "$stage/assets/sample.mp4"
 echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.rallycut.exporttest"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/><application/><instrumentation android:name="org.rallycut.trial.ExportSmoke" android:targetPackage="org.rallycut.trial"/></manifest>' > "$stage/AndroidManifest.xml"
@@ -23,10 +27,13 @@ jar cf "$stage/test.jar" -C "$stage/classes" .
 "$tools/d8" --lib "$api" --min-api 29 --output "$stage" "$stage/test.jar"
 (cd "$stage" && zip -q test.apk classes.dex)
 "$tools/apksigner" sign --ks build/mobile/trial.jks --ks-pass pass:android "$stage/test.apk"
-adb install -r "$stage/test.apk"
+adb install --no-incremental "$stage/test.apk"
+trap 'rm -rf "$stage"; adb uninstall org.rallycut.exporttest >/dev/null || true' EXIT
 adb shell am instrument -w org.rallycut.exporttest/org.rallycut.trial.ExportSmoke | tee "$stage/result"
 grep -q 'export=PASS' "$stage/result"
-file=$(adb shell 'ls -t /sdcard/Movies/RallyCut/RallyCut-*.mp4 | head -1' | tr -d '\r')
+name=$(awk -F= '/^INSTRUMENTATION_RESULT: movie=/{print $2}' "$stage/result" | tr -d '\r')
+[[ $name =~ ^RallyCut-[0-9]+\.mp4$ ]] || exit 1
+file=/sdcard/Movies/RallyCut/$name
 adb pull "$file" "$stage/out.mp4"
 ffprobe -v error -show_entries stream=codec_name,duration -of csv=p=0 "$stage/out.mp4" | tee "$stage/streams"
 awk -F, '$1=="h264"{v=$2} $1=="aac"{a=$2} END{exit !(v>3.9&&v<4.1&&a-v<0.1&&v-a<0.1)}' "$stage/streams"

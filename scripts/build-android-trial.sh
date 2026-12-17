@@ -24,6 +24,18 @@ if [[ -f "$stage/assets/models/BlurBall.onnx" ]]; then
 else
   cp "$app/AndroidManifest.xml" "$stage/AndroidManifest.xml"
 fi
+variant=()
+vulkan=false
+if [[ -n ${RALLYCUT_VULKAN_LIBS:-} ]]; then
+  [[ $embedded == false ]] || exit 2
+  cp "$out/bench/ncnn-LICENSE.txt" "$stage/assets/"
+  [[ $(shasum -a 256 "$RALLYCUT_VULKAN_LIBS/libncnn.so" | awk '{print $1}') == 6361033c58466c8db3211126cbe2a4164783745f2aff231e359b4a747bef203a ]] || exit 2
+  vulkan=true
+  variant=(-PvulkanTrial=true)
+  apk=$PWD/build/release/RallyCut-vulkan-arm64.apk
+  cp "$RALLYCUT_VULKAN_LIBS"/{libncnn,librallycut_jni}.so "$stage/lib/arm64-v8a/"
+  grep -v 'android.permission.INTERNET' "$app/AndroidManifest.xml" | sed 's/RallyCut 试用版/RallyCut GPU/' > "$stage/AndroidManifest.xml"
+fi
 cd "$stage"
 echo '999ecfdb5b5a13e4097487773b6d71ce8a075408a237daab072e8f5e817bd78e  lib/arm64-v8a/libonnxruntime.so' | shasum -a 256 -c -
 cp "$app/build.gradle" .
@@ -35,14 +47,14 @@ if [[ $embedded == false && ( -n ${RALLYCUT_HF_REPO:-} || -n ${RALLYCUT_HF_REVIS
   [[ ${RALLYCUT_HF_REPO:-} =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ && ${RALLYCUT_HF_REVISION:-} =~ ^[0-9a-fA-F]{40}$ ]] || { echo 'Expected public owner/repo and full 40-character revision' >&2; exit 2; }
   source_url="https://huggingface.co/$RALLYCUT_HF_REPO/resolve/$RALLYCUT_HF_REVISION/BlurBall.onnx"
 fi
-printf 'package org.rallycut.trial; final class ModelSource { static final String URL = "%s"; static final boolean EMBEDDED = %s; }\n' "$source_url" "$embedded" > ModelSource.java
+printf 'package org.rallycut.trial; final class ModelSource { static final String URL = "%s"; static final boolean EMBEDDED = %s; static final boolean VULKAN = %s; }\n' "$source_url" "$embedded" "$vulkan" > ModelSource.java
 mv ModelSource.java src/
 export ANDROID_HOME="$sdk"
 if [[ -z ${GRADLE:-} ]] && ! command -v gradle >/dev/null; then
   cached=("$HOME"/.gradle/wrapper/dists/gradle-8.13-bin/*/gradle-8.13/bin/gradle)
   GRADLE=${cached[0]}
 fi
-"${GRADLE:-gradle}" --stacktrace -Pandroid.useAndroidX=true assembleRelease
+"${GRADLE:-gradle}" --stacktrace -Pandroid.useAndroidX=true ${variant[@]+"${variant[@]}"} assembleRelease
 cp build/outputs/apk/release/*-unsigned.apk aligned.apk
 key=$out/trial.jks
 if [[ ! -e $key ]]; then

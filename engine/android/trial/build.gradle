@@ -4,6 +4,13 @@ android {
     namespace 'org.rallycut.trial'
     compileSdk 35
     defaultConfig { minSdk 24; targetSdk 34; versionCode 6; versionName '0.6.0-trial' }
+    if (project.hasProperty('vulkanTrial')) {
+        defaultConfig {
+            applicationId 'org.rallycut.vulkan'
+            minSdk 29
+            versionName '0.6.1-vulkan'
+        }
+    }
     packaging.jniLibs.keepDebugSymbols += ['**/*.so']
     sourceSets.main {
         manifest.srcFile 'AndroidManifest.xml'

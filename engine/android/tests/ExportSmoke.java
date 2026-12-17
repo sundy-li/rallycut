@@ -20,6 +20,7 @@ public class ExportSmoke extends Instrumentation {
             }
             String request="{\"duration\":8,\"rallies\":[{\"id\":\"a\",\"start\":0.5,\"end\":2,\"selected\":true},{\"id\":\"b\",\"start\":4.5,\"end\":7,\"selected\":true}]}";
             JSONArray segments=new JSONArray(new String(LocalVideo.plan(request.getBytes("UTF-8")),"UTF-8"));
+            long since=System.currentTimeMillis();
             for(boolean cancel:new boolean[]{true,false}){
                 BlockingQueue<String> results=new LinkedBlockingQueue<>();
                 runOnMainSync(()->{
@@ -35,6 +36,14 @@ public class ExportSmoke extends Instrumentation {
                 String status=results.poll(90,TimeUnit.SECONDS);
                 if(status==null||!status.startsWith(cancel?"已取消":"已保存"))throw new IOException("status="+status);
             }
+            try(android.database.Cursor rows=getTargetContext().getContentResolver().query(
+                    android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,new String[]{"_display_name"},
+                    "owner_package_name=? AND relative_path=? AND _display_name>=?",
+                    new String[]{getTargetContext().getPackageName(),"Movies/RallyCut/","RallyCut-"+since},null)){
+                if(rows==null||rows.getCount()!=1||!rows.moveToFirst())throw new IOException("Expected one published movie");
+                report.putString("movie",rows.getString(0));
+            }
+            sample.delete();
             report.putString("export","PASS");
         } catch(Throwable error){report.putString("export",error.toString());}
         finally {io.shutdown();finish(0,report);}

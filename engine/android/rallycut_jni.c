@@ -30,6 +30,12 @@ JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteAr
     v->model=rc_ort_open_backend(a,b,backend);
     if (!v->model) {free(v);return 0;}
     v->session=rc_session_new();
+#ifdef RC_NCNN_PROBE
+    extern int32_t probe_collect(void*,float*);
+    if(rc_session_collector(v->session,v->model,probe_collect)) {
+        rc_session_free(v->session); rc_ort_close(v->model); free(v); return 0;
+    }
+#endif
     return (jlong)(intptr_t)v;
 }
 JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint w,jint h,
@@ -47,12 +53,22 @@ JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,j
     }
     return rc_session_yuv420(v->session,pts,w,h,&src,v->model,rc_ort_predict);
 }
-JNIEXPORT jint JNICALL FN(pcm)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint rate,jint channels,jobject data){
+JNIEXPORT jlong JNICALL FN(audioSession)(JNIEnv *e,jclass cls){
+    return (jlong)(intptr_t)rc_session_new();
+}
+JNIEXPORT jint JNICALL FN(finishAudio)(JNIEnv *e,jclass cls,jlong handle,jlong audio){
     Video *v=(Video*)(intptr_t)handle;
-    if (!v || !data) return -1;
+    RcSession *src=(RcSession*)(intptr_t)audio;
+    int result=v?rc_session_take_audio(v->session,src):0;
+    rc_session_free(src);
+    return result;
+}
+JNIEXPORT jint JNICALL FN(pcm)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint rate,jint channels,jobject data){
+    RcSession *audio=(RcSession*)(intptr_t)handle;
+    if (!audio || !data) return -1;
     jlong size=(*e)->GetDirectBufferCapacity(e,data);
     if (size<=0) return -1;
-    return rc_session_pcm(v->session,pts,rate,channels,(*e)->GetDirectBufferAddress(e,data),size);
+    return rc_session_pcm(audio,pts,rate,channels,(*e)->GetDirectBufferAddress(e,data),size);
 }
 JNIEXPORT jbyteArray JNICALL FN(result)(JNIEnv *e,jclass cls,jlong handle,jint operation,jbyteArray json){
     Video *v=(Video*)(intptr_t)handle;

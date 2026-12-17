@@ -28,6 +28,8 @@ public final class LocalVideo implements AutoCloseable {
     private static native void closeNative(long handle);
     private long handle;
     private boolean used;
+    private static native long audioSession();
+    private static native int finishAudio(long video,long audio);
     private volatile boolean cancelled;
     public interface Progress { void onFrame(long ptsUs, long durationUs); }
     public void cancel() { cancelled = true; }
@@ -55,21 +57,60 @@ public final class LocalVideo implements AutoCloseable {
         if (frame(handle,seconds,w,h,crop.left,crop.top,hd,y,ys,yp,u,us,up,v,vs,vp)<0) throw new IOException("Frame or model failure");
     }
     public synchronized byte[] analyze(FileDescriptor source, Progress progress) throws IOException, InterruptedException {
+        return analyze(source,null,progress);
+    }
+    /** Pass a second independent open of the same media to overlap audio with video. */
+    public synchronized byte[] analyze(FileDescriptor source,FileDescriptor audioSource, Progress progress) throws IOException, InterruptedException {
         if (used || handle == 0) throw new IllegalStateException();
         used = true;
         checkCancelled();
-        boolean discard = false;
-        try { decode(source, null, true, false); }
-        catch (IOException | IllegalStateException | IllegalArgumentException ex) {
-            discard = true;
-            android.util.Log.w("RallyCut", "Audio unavailable; using visual evidence only", ex);
+        final long stream=audioSession();
+        if(stream==0)throw new IOException("Cannot allocate audio session");
+        boolean released=false;
+        Thread worker=null;
+        try {
+            java.util.concurrent.FutureTask<Boolean> task=new java.util.concurrent.FutureTask<>(()->{
+                try { decode(audioSource==null?source:audioSource,null,stream); return true; }
+                catch(IOException | IllegalStateException | IllegalArgumentException ex){
+                    android.util.Log.w("RallyCut","Audio unavailable; using visual evidence only",ex);
+                    return false;
+                }
+            });
+            worker=new Thread(task,"RallyCut-audio");
+            if(audioSource==null||source==audioSource)task.run();
+            else worker.start();
+            byte[] args=decode(source,progress,0);
+            worker.join();
+            checkCancelled();
+            boolean keep=task.get();
+            int status=finishAudio(keep?handle:0,stream);
+            released=true;
+            if(status!=0)throw new IOException("Audio transfer failed");
+            byte[] data=result(handle,0,args);
+            checkCancelled();
+            if(data==null)throw new IOException("No analysis result");
+            return data;
+        } catch(java.util.concurrent.ExecutionException ex){
+            checkCancelled();
+            throw new IOException("Audio worker failed",ex.getCause());
+        } finally {
+            if(!released){
+                boolean interrupted=false;
+                if(worker!=null){
+                    worker.interrupt();
+                    while(worker.isAlive())try{worker.join();}catch(InterruptedException e){interrupted=true;}
+                }
+                finishAudio(0,stream);
+                if(interrupted)Thread.currentThread().interrupt();
+            }
         }
-        return decode(source, progress, false, discard);
     }
-    private byte[] decode(FileDescriptor source, Progress progress, boolean audio, boolean discard) throws IOException, InterruptedException {
+    private byte[] decode(FileDescriptor source, Progress progress, long stream) throws IOException, InterruptedException {
+        boolean audio=stream!=0;
         checkCancelled();
         long nextProgress = 0;
         MediaExtractor demux=new MediaExtractor(); MediaCodec codec=null;
+        boolean started=false;
         try {
             demux.setDataSource(source);
             MediaFormat format=null;
@@ -83,19 +124,21 @@ public final class LocalVideo implements AutoCloseable {
             long duration=audio ? 0 : format.getLong(MediaFormat.KEY_DURATION);
             if(!audio)format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
             codec=MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
-            codec.configure(format,null,null,0);codec.start();
+            codec.configure(format,null,null,0);codec.start();started=true;
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
             boolean eos=false;long origin=Long.MIN_VALUE,last=0;int idle=0;
             while(true){
                 checkCancelled();
                 if(++idle>3000)throw new IOException("Decoder stalled");
-                if(!eos){int in=codec.dequeueInputBuffer(10000);if(in>=0){
+                boolean fed=false;
+                if(!eos){int in=codec.dequeueInputBuffer(0);if(in>=0){
+                    fed=true;
                     int size=demux.readSampleData(codec.getInputBuffer(in),0);
                     if(size<0){codec.queueInputBuffer(in,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM);eos=true;}
                     else{codec.queueInputBuffer(in,0,size,demux.getSampleTime(),0);demux.advance();}
                     idle=0;
                 }}
-                int out=codec.dequeueOutputBuffer(info,10000);
+                int out=codec.dequeueOutputBuffer(info,fed?0:10000);
                 if(out<0)continue;
                 idle=0;
                 try {
@@ -105,7 +148,7 @@ public final class LocalVideo implements AutoCloseable {
                             if(fmt.containsKey(MediaFormat.KEY_PCM_ENCODING) && fmt.getInteger(MediaFormat.KEY_PCM_ENCODING)!=android.media.AudioFormat.ENCODING_PCM_16BIT)
                                 throw new IOException("Expected PCM16");
                             ByteBuffer bytes=codec.getOutputBuffer(out);
-                            if(bytes==null || pcm(handle,info.presentationTimeUs/1e6,fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE),
+                            if(bytes==null || pcm(stream,info.presentationTimeUs/1e6,fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE),
                                     fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT),bytes.slice())!=0) throw new IOException("Audio conversion failed");
                         }else{
                         if(origin==Long.MIN_VALUE)origin=info.presentationTimeUs;
@@ -126,11 +169,11 @@ public final class LocalVideo implements AutoCloseable {
             }
             if(audio)return null;
             if(origin==Long.MIN_VALUE||last<duration-Math.max(1000000,duration/500))throw new IOException("Incomplete decode");
-            byte[] data=result(handle,0,("{\"duration\":"+duration/1e6+",\"video_origin\":"+origin/1e6+",\"discard_audio\":"+discard+"}").getBytes(StandardCharsets.UTF_8));
-            checkCancelled();
-            if(data==null)throw new IOException("No analysis result");
-            return data;
-        } finally {if(codec!=null)codec.release();demux.release();}
+            return ("{\"duration\":"+duration/1e6+",\"video_origin\":"+origin/1e6+"}").getBytes(StandardCharsets.UTF_8);
+        } finally {
+            try { if(started)codec.stop(); }
+            finally { try { if(codec!=null)codec.release(); } finally { demux.release(); } }
+        }
     }
     private long nextPreview;
     /** Call from the worker's progress callback. Null means refresh is throttled. */

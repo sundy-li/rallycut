@@ -34,6 +34,10 @@ AAR 不请求网络权限。0.3.0 试用 APK 单独声明 INTERNET，只在用�
 
 导出期间保持应用前台。使用缓存文件和 MediaStore 待发布项，需预留约两份成片空间。校验时长和音视频轨道后保存到 `Movies/RallyCut`，不会修改原片。独立模拟器上运行 `ANDROID_SERIAL=emulator-5580 bash scripts/test-android-export.sh` 测试取消、多段输出和完整解码，会安装试用版并在模拟器相册留下测试成片。
 
+## OPPO Vulkan 本地实验（不发布）
+
+先 `bash scripts/build-mobile.sh android`。在 `build/mobile/bench` 解压 Tencent/ncnn 20261020 的 `ncnn-20261020-android-vulkan-shared.zip`，放置该 tag 的 `LICENSE.txt` 为 `ncnn-LICENSE.txt`；复制已校验的本地 BlurBall.onnx 为 `model.onnx`，以 pnnx 20261020 执行 `pnnx model.onnx 'inputshape=[1,9,288,512]' fp16=0`。参数文件与权重仅本地使用。设置 `ANDROID_SERIAL` 和 `RALLYCUT_USB_SERIAL` 为同一授权 USB 设备序列号，回仓库根运行 `bash scripts/test-android-vulkan.sh` 安装三轮前台基准，或加 `--trial` 安装独立 GPU 试用包并推送外置模型。此包的 JNI 在链接时替换预测回调，仅用于受控设备，不能作为通用 AAR。未通过全部精度验收。见 `docs/throughput.md` 第 50 项。
+
 ## 推理后端
 
 默认 `LocalVideo(runtime, model)` 使用 ORT CPU。Android 10 及以上可以显式构造 `LocalVideo(runtime, model, LocalVideo.Backend.NNAPI_STRICT)` 进行硬件试验。该路径关闭 NNAPI CPU 设备、ORT CPU 回退和 FP16 放宽，模型无法完整分配时抛出 IOException。若要改用 CPU，请关闭当前会话，从头重新分析，不能把 CPU 结果标为硬件加速。模拟器的示例驱动不等同于手机 GPU/NPU。

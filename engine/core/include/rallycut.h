@@ -9,7 +9,13 @@ extern "C" {
 // JSON: {"shot":0,"start":0,"method":"unavailable","bounds":[],"net":[]}
 typedef struct Handle RcSession;
 RcSession *rc_session_new(void);
+/* Optional two-window FIFO. Register before frames. Predict receives NULL output
+ * and copies input before returning. Collect writes the oldest 3x288x512 floats.
+ * Model lives past session free and joins any outstanding work on close. */
+int32_t rc_session_collector(RcSession *, void *, int32_t (*collect)(void *, float *));
 void rc_session_free(RcSession *session);
+// Only after audio worker has joined. Both handles remain owned by the caller.
+int32_t rc_session_take_audio(RcSession *video, RcSession *audio);
 int32_t rc_session_geometry(RcSession *session, const uint8_t *json, size_t bytes);
 // Original PTS in seconds and 0..8 normalized x,y,confidence triples.
 int32_t rc_session_push(RcSession *session, double pts, const double *points, size_t count);
