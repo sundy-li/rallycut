@@ -72,6 +72,12 @@ import {
   timecode,
 } from "./timeline";
 import {
+  AUDIO_BITRATE,
+  effectiveVideoBitrate,
+  estimateExportBytes,
+  formatEstimatedSize,
+} from "./exportQuality";
+import {
   defaultOriginFilter,
   editHiddenByFilter,
   rallyOrigin,
@@ -378,6 +384,51 @@ export default function App() {
         : 0),
     0,
   );
+  const exportMeta = projectSources.reduce(
+    (meta, source) => {
+      const spans = p
+        ? exportSpans(
+            source.rallies ?? [],
+            p.rules,
+            source.video.duration,
+            overlapMode,
+          )
+        : [];
+      if (spans.length === 0) return meta;
+      return {
+        used: meta.used + 1,
+        sourceBitRate: Math.max(meta.sourceBitRate, source.video.bit_rate || 0),
+        hasAudio: meta.hasAudio || source.video.has_audio,
+        width: source.video.width || 1920,
+        height: source.video.height || 1080,
+        fps: source.video.fps || 30,
+      };
+    },
+    {
+      used: 0,
+      sourceBitRate: 0,
+      hasAudio: false,
+      width: 1920,
+      height: 1080,
+      fps: 30,
+    },
+  );
+  const exportOutput =
+    exportMeta.used > 1
+      ? { width: 1920, height: 1080, fps: 30 }
+      : {
+          width: exportMeta.width,
+          height: exportMeta.height,
+          fps: exportMeta.fps,
+        };
+  const estimatedExportBytes =
+    p && allSelected > 0 && allDuration > 0
+      ? estimateExportBytes(
+          allDuration,
+          effectiveVideoBitrate(p.export_settings, exportMeta.sourceBitRate),
+          exportMeta.hasAudio ? AUDIO_BITRATE : 0,
+        )
+      : 0;
 
   const [loaded, setLoaded] = useState(false);
   const environmentReady = !isDesktop() || state.setup?.state === "ready";
@@ -1489,7 +1540,12 @@ export default function App() {
             rules={p?.rules ?? defaultRules}
             onRules={(rules) => void update(rallies, rules)}
             exportSettings={p?.export_settings}
-            sourceBitRate={p?.video.bit_rate ?? 0}
+            sourceBitRate={exportMeta.sourceBitRate}
+            exportDuration={allDuration}
+            hasAudio={exportMeta.hasAudio}
+            outputWidth={exportOutput.width}
+            outputHeight={exportOutput.height}
+            outputFps={exportOutput.fps}
             onExportSettings={(settings) => void updateExportSettings(settings)}
             skipStep={skipStep}
             onSkipStep={changeStep}
@@ -2921,6 +2977,15 @@ export default function App() {
               </strong>
               <span>
                 预计时长 <b className="mono">{timecode(allDuration)}</b>
+                {estimatedExportBytes > 0 ? (
+                  <>
+                    <i />
+                    预计大小约{" "}
+                    <b className="mono">
+                      {formatEstimatedSize(estimatedExportBytes)}
+                    </b>
+                  </>
+                ) : null}
                 {projectSources.length > 1 ? (
                   <>
                     <i />

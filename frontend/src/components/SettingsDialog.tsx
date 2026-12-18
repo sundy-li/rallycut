@@ -16,6 +16,11 @@ interface Props {
   onRules: (rules: Rules) => void;
   exportSettings?: ExportSettings;
   sourceBitRate: number;
+  exportDuration?: number;
+  hasAudio?: boolean;
+  outputWidth?: number;
+  outputHeight?: number;
+  outputFps?: number;
   onExportSettings: (settings: ExportSettings) => void;
   skipStep: number;
   onSkipStep: (step: number) => void;
@@ -200,6 +205,11 @@ function ExportPane({
   disabled,
   exportSettings,
   sourceBitRate,
+  exportDuration,
+  hasAudio,
+  outputWidth,
+  outputHeight,
+  outputFps,
   onExportSettings,
 }: Props) {
   return (
@@ -209,6 +219,11 @@ function ExportPane({
       <EncodingOptions
         settings={exportSettings}
         sourceBitRate={sourceBitRate}
+        duration={exportDuration}
+        hasAudio={hasAudio}
+        outputWidth={outputWidth}
+        outputHeight={outputHeight}
+        outputFps={outputFps}
         disabled={disabled || !hasProject}
         onSave={onExportSettings}
       />

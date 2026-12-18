@@ -391,7 +391,7 @@ func NewAt(v Video, at time.Time) *Project {
 		ActiveSourceID: id,
 		RawRallies:     []Rally{}, Rallies: []Rally{},
 		Rules:          DefaultRules(),
-		ExportSettings: ExportSettings{}.Normalized(),
+		ExportSettings: DefaultExportSettings(v).Normalized(),
 		UpdatedAt:      time.Now().UTC().Format(time.RFC3339),
 	}
 }
