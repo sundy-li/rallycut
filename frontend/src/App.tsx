@@ -2570,10 +2570,10 @@ export default function App() {
                   jump(((e.clientX - rect.left) / rect.width) * duration);
                 }}
               >
-                {rallies.map((r) => (
+                {rallies.map((r, index) => (
                   <button
                     key={r.id}
-                    aria-label={`跳转至 ${timecode(r.start)}`}
+                    aria-label={`第 ${index + 1} 回合，${timecode(r.start)} 至 ${timecode(r.end)}，点击跳转`}
                     className={`timeline-segment ${r.selected ? "selected" : ""} ${r.id === focused ? "focused" : ""}`}
                     style={{
                       left: `${(r.start / duration) * 100}%`,
@@ -2583,7 +2583,11 @@ export default function App() {
                       e.stopPropagation();
                       focus(r);
                     }}
-                  />
+                  >
+                    <span className="timeline-segment-tip" aria-hidden="true">
+                      第 {index + 1} 回合
+                    </span>
+                  </button>
                 ))}
                 {!p && (
                   <div className="timeline-empty">导入后，回合将在这里展开</div>

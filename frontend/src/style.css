@@ -948,6 +948,38 @@ kbd {
   color: #202b18;
   border-color: #efffdc;
 }
+.timeline-segment:hover,
+.timeline-segment:focus-visible {
+  z-index: 5;
+}
+.timeline-segment-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  z-index: 20;
+  padding: 4px 7px;
+  border: 1px solid #526d46;
+  border-radius: 4px;
+  background: #142019;
+  box-shadow: 0 6px 18px #0008;
+  color: #d8efc7;
+  font-family: var(--mono);
+  font-size: 9px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 3px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+.timeline-segment:hover .timeline-segment-tip,
+.timeline-segment:focus-visible .timeline-segment-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
 .timeline-cursor {
   width: 1px;
   background: #cceaad;
