@@ -2463,6 +2463,17 @@ body:has(.setup-screen) {
 .overlap-modal {
   width: min(520px, calc(100vw - 32px));
 }
+.export-confirm-modal {
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.export-confirm-modal .encoding-options {
+  margin-bottom: 14px;
+}
+.export-confirm-modal .encoding-options > .eyebrow {
+  margin-bottom: 6px;
+}
 .overlap-options {
   display: flex;
   flex-direction: column;

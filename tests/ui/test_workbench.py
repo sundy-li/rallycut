@@ -535,10 +535,15 @@ def main():
         # save only codec / encoder / bitrate / overlap and clear them).
         dialog=page.get_by_role('dialog')
         dialog.get_by_text('人工回合覆盖分析回合').click()
-        dialog.get_by_role('button',name='按此方式导出').click()
+        dialog.get_by_role('button',name='下一步：确认导出').click()
+        confirm=page.get_by_role('dialog', name='确认导出精彩集锦')
+        expect(confirm.locator('#quality-balance')).to_be_visible()
+        expect(confirm.locator('.export-estimate')).to_contain_text('预计导出大小')
+        confirm.get_by_role('button', name='均衡', exact=True).click()
+        confirm.get_by_role('button', name='确认并导出').click()
         expect(page.get_by_text('已保存：/test/highlights.mp4', exact=True)).to_be_visible()
         saved=page.evaluate('window.go.backend.App.GetState().then(s=>s.project.export_settings)')
-        assert saved.get('overlap')=='human' and saved.get('show_trajectory') is True and saved.get('show_rally_labels') is False, saved
+        assert saved.get('overlap')=='human' and saved.get('bit_rate')==500000 and saved.get('show_trajectory') is True and saved.get('show_rally_labels') is False, saved
         expect(burn_track).to_be_checked()
         page.get_by_role('button', name='打开文件夹', exact=True).click()
         page.wait_for_function("window.__calls.includes('reveal')")
@@ -635,7 +640,10 @@ def main():
         page.get_by_role('button',name='导出精彩集锦').click()
         modal.get_by_text('人工回合覆盖分析回合').click()
         expect(modal.locator('input[value=human]')).to_be_checked()
-        modal.get_by_role('button',name='按此方式导出').click()
+        modal.get_by_role('button',name='下一步：确认导出').click()
+        confirm=page.get_by_role('dialog', name='确认导出精彩集锦')
+        expect(confirm.locator('#quality-balance')).to_be_visible()
+        confirm.get_by_role('button', name='确认并导出').click()
         page.wait_for_function("window.__calls.filter(c=>c==='export').length===%d"%(exports_before+1))
         assert page.evaluate("window.go.backend.App.GetState().then(s=>s.project.export_settings.overlap)")=='human'
         expect(page.locator('.overlap-chip')).to_contain_text('人工回合覆盖分析回合')

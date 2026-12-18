@@ -21,6 +21,9 @@ interface Props {
   sourceBitRate: number;
   disabled: boolean;
   onSave: (settings: ExportSettings) => void;
+  /** Hide the standalone apply button when embedded in an export confirmation. */
+  showApplyButton?: boolean;
+  onDraftChange?: (settings: ExportSettings, valid: boolean) => void;
   /** Total output duration in seconds, used only for the size estimate. */
   duration?: number;
   hasAudio?: boolean;
@@ -44,6 +47,8 @@ export default function EncodingOptions({
   sourceBitRate,
   disabled,
   onSave,
+  showApplyButton = true,
+  onDraftChange,
   duration = 0,
   hasAudio = true,
   outputWidth,
@@ -84,8 +89,12 @@ export default function EncodingOptions({
     Number.isFinite(parsedBitrate) &&
     (parsedBitrate === 0 ||
       (parsedBitrate >= 500000 && parsedBitrate <= 200000000));
+  const safeBitrate = valid ? parsedBitrate : 0;
+  useEffect(() => {
+    onDraftChange?.({ ...draft, bit_rate: safeBitrate }, valid);
+  }, [draft, safeBitrate, valid, onDraftChange]);
   const effectiveBitrate = effectiveVideoBitrate(
-    { bit_rate: parsedBitrate },
+    { bit_rate: safeBitrate },
     sourceBitRate,
   );
   const estimatedBytes = estimateExportBytes(
@@ -222,13 +231,15 @@ export default function EncodingOptions({
                 : "原片码率未知，按约 8 Mbps 估算"}
           </small>
         </div>
-        <button
-          className="button ghost full"
-          disabled={!valid}
-          onClick={() => onSave({ ...draft, bit_rate: parsedBitrate })}
-        >
-          应用导出设置
-        </button>
+        {showApplyButton && (
+          <button
+            className="button ghost full"
+            disabled={!valid}
+            onClick={() => onSave({ ...draft, bit_rate: parsedBitrate })}
+          >
+            应用导出设置
+          </button>
+        )}
       </fieldset>
     </section>
   );

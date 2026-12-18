@@ -105,7 +105,7 @@ import Court from "./components/Court";
 import SeekBar from "./components/SeekBar";
 import { HANDLED_KEYS, shortcutKeys, withShortcut } from "./lib/shortcuts";
 import RallyTimeEditor from "./components/RallyTimeEditor";
-import { defaultExport } from "./components/EncodingOptions";
+import EncodingOptions, { defaultExport } from "./components/EncodingOptions";
 import SettingsDialog from "./components/SettingsDialog";
 import ShortcutsPanel from "./components/ShortcutsPanel";
 import ProjectHome from "./components/ProjectHome";
@@ -190,6 +190,16 @@ export default function App() {
   const [pendingDelete, setPendingDelete] = useState<RecentProject>();
   // Non-null while the "how to resolve overlaps" export dialog is open.
   const [exportOverlap, setExportOverlap] = useState<OverlapMode | null>(null);
+  const [exportConfirm, setExportConfirm] = useState(false);
+  const [exportDraftValid, setExportDraftValid] = useState(false);
+  const exportDraft = useRef<ExportSettings | undefined>(undefined);
+  const handleExportDraft = useCallback(
+    (next: ExportSettings, valid: boolean) => {
+      exportDraft.current = next;
+      setExportDraftValid((prev) => (prev === valid ? prev : valid));
+    },
+    [],
+  );
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState(() =>
     defaultProjectName(),
@@ -566,6 +576,9 @@ export default function App() {
     setVideoError(false);
     setVideoFailure("");
     setPreviewRevision(0);
+    setExportConfirm(false);
+    setExportDraftValid(false);
+    exportDraft.current = undefined;
     previewEnd.current = null;
   }, [p?.id]);
   // Opening a project or switching its source picks the default origin view:
@@ -741,6 +754,20 @@ export default function App() {
     });
     exportSettingsQueue.current = done;
     return done;
+  }
+  function openExportConfirm() {
+    exportDraft.current = undefined;
+    setExportDraftValid(false);
+    setExportConfirm(true);
+  }
+  function confirmExport() {
+    const draft = exportDraft.current;
+    setExportConfirm(false);
+    void run(async () => {
+      if (draft && !(await updateExportSettings(draft))) return;
+      await exportSettingsQueue.current;
+      await api().ExportHighlights();
+    });
   }
   async function undoEdit() {
     if (!state.can_undo) return;
@@ -3055,10 +3082,7 @@ export default function App() {
             onClick={() =>
               allConflicts > 0
                 ? setExportOverlap(overlapMode)
-                : void run(async () => {
-                    await exportSettingsQueue.current; // pending toggles first
-                    await api().ExportHighlights();
-                  })
+                : openExportConfirm()
             }
           >
             <ArrowDownToLine size={17} />
@@ -3145,23 +3169,68 @@ export default function App() {
               <button
                 className="button primary"
                 autoFocus
-                onClick={() => {
+                onClick={async () => {
                   const mode = exportOverlap;
                   setExportOverlap(null);
-                  void run(async () => {
-                    // Only the overlap policy changes; trajectory / rally
-                    // label burn-in and encoding stay as the user set them.
-                    if (
-                      mode !== overlapMode &&
-                      !(await updateExportSettings({ overlap: mode }))
-                    )
-                      return;
-                    await exportSettingsQueue.current;
-                    await api().ExportHighlights();
-                  });
+                  if (
+                    mode !== overlapMode &&
+                    !(await updateExportSettings({ overlap: mode }))
+                  )
+                    return;
+                  await exportSettingsQueue.current;
+                  openExportConfirm();
                 }}
               >
-                按此方式导出
+                下一步：确认导出
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {exportConfirm && p && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setExportConfirm(false)}
+        >
+          <div
+            className="confirm-modal export-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-confirm-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="export-confirm-title">确认导出精彩集锦</h2>
+            <p>
+              将导出 {allSelected} 个回合，预计时长 {timecode(allDuration)}
+              。可在下方再次调整压缩与画质后导出。
+            </p>
+            <EncodingOptions
+              settings={p.export_settings}
+              sourceBitRate={exportMeta.sourceBitRate}
+              duration={allDuration}
+              hasAudio={exportMeta.hasAudio}
+              outputWidth={exportOutput.width}
+              outputHeight={exportOutput.height}
+              outputFps={exportOutput.fps}
+              disabled={disabled}
+              showApplyButton={false}
+              onDraftChange={handleExportDraft}
+              onSave={() => undefined}
+            />
+            <div className="confirm-actions">
+              <button
+                className="button ghost"
+                onClick={() => setExportConfirm(false)}
+              >
+                取消
+              </button>
+              <button
+                className="button primary"
+                disabled={disabled || !exportDraftValid || allSelected <= 0}
+                onClick={confirmExport}
+              >
+                确认并导出
               </button>
             </div>
           </div>
