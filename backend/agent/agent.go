@@ -477,10 +477,7 @@ func NewPlan(p *project.Project, selected int) (Plan, error) {
 	settings := p.ExportSettings.Normalized()
 	plan := Plan{SchemaVersion: 1, Kind: PlanKind, Rules: p.Rules, ExportSettings: settings, SelectedRallies: selected, Spans: []PlanSpan{}}
 	for _, s := range p.Sources {
-		if !anySelected(s.Rallies) {
-			continue
-		}
-		spans, labels, err := timeline.ExportPlan(s.Rallies, p.Rules, settings, s.Video.Duration)
+		spans, labels, err := timeline.ExportPlanIfAny(s.Rallies, p.Rules, settings, s.Video.Duration)
 		if err != nil {
 			return Plan{}, fmt.Errorf("%s：%w", s.Video.Name, err)
 		}
@@ -499,13 +496,4 @@ func NewPlan(p *project.Project, selected int) (Plan, error) {
 		return Plan{}, errors.New("没有选中的回合")
 	}
 	return plan, nil
-}
-
-func anySelected(rs []project.Rally) bool {
-	for _, r := range rs {
-		if r.Selected && !r.Invalid {
-			return true
-		}
-	}
-	return false
 }

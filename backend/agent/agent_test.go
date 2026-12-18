@@ -134,6 +134,24 @@ func TestApplySelection(t *testing.T) {
 	}
 }
 
+func TestPlanSkipsSourceWithoutRallies(t *testing.T) {
+	p := sample()
+	p.Sources = append(p.Sources, project.Source{ID: "empty", Video: p.Sources[0].Video})
+	p.SyncActive()
+	plan, err := NewPlan(p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Spans) == 0 {
+		t.Fatal("empty source blocked the other sources")
+	}
+	for _, span := range plan.Spans {
+		if span.Source == "empty" {
+			t.Fatal("empty source produced a span")
+		}
+	}
+}
+
 func TestParseSegmentsAndProjectFiles(t *testing.T) {
 	segments := `{"schema_version":1,"kind":"rallycut.segments","model":"blurball-pretrained-v1",
 	 "source":{"path":"/videos/a.mp4","name":"a.mp4","fingerprint":"fp","duration":60},

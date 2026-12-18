@@ -67,6 +67,23 @@ func TestInvalidRalliesAreExcludedFromExport(t *testing.T) {
 	}
 }
 
+func TestExportPlanIfAnySkipsEmptySource(t *testing.T) {
+	rules := project.Rules{PreRoll: .5, PostRoll: .5}
+	for name, rs := range map[string][]project.Rally{
+		"no rallies":  nil,
+		"deselected":  {{ID: "a", Start: 1, End: 3}},
+		"all invalid": {{ID: "a", Start: 1, End: 3, Selected: true, Invalid: true}},
+	} {
+		spans, labels, err := ExportPlanIfAny(rs, rules, project.ExportSettings{}, 10)
+		if err != nil || len(spans) != 0 || len(labels) != 0 {
+			t.Fatalf("%s: spans=%v labels=%v err=%v", name, spans, labels, err)
+		}
+	}
+	if _, _, err := ExportPlanIfAny([]project.Rally{rally("bad", 5, 1)}, rules, project.ExportSettings{}, 10); err == nil {
+		t.Fatal("malformed timeline accepted")
+	}
+}
+
 func TestResolveOverlapsPolicies(t *testing.T) {
 	human := func(id string, s, e float64) project.Rally {
 		return project.Rally{ID: "manual-" + id, Start: s, End: e, Selected: true, Edited: true}

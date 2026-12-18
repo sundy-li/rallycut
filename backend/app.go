@@ -945,6 +945,25 @@ func (a *App) UseAnalysisCandidates() (*project.Project, error) {
 
 func (a *App) CancelJob() { a.manager.Cancel() }
 
+// checkExportSources validates every source but only requires at least one
+// source (not every video) to contribute exportable rallies.
+func checkExportSources(p *project.Project) error {
+	used := 0
+	for _, source := range p.Sources {
+		spans, _, err := timeline.ExportPlanIfAny(source.Rallies, p.Rules, p.ExportSettings, source.Video.Duration)
+		if err != nil {
+			return err
+		}
+		if len(spans) > 0 {
+			used++
+		}
+	}
+	if used == 0 {
+		return fmt.Errorf("请至少选择一个回合")
+	}
+	return nil
+}
+
 func (a *App) ExportHighlights() (project.Job, error) {
 	a.opMu.Lock()
 	defer a.opMu.Unlock()
@@ -958,10 +977,8 @@ func (a *App) ExportHighlights() (project.Job, error) {
 		return project.Job{}, fmt.Errorf("请先导入视频")
 	}
 	p.SyncActive()
-	for _, source := range p.Sources {
-		if _, err := timeline.ExportSegments(source.Rallies, p.Rules, p.ExportSettings, source.Video.Duration); err != nil {
-			return project.Job{}, err
-		}
+	if err := checkExportSources(p); err != nil {
+		return project.Job{}, err
 	}
 	path, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{Title: "导出 MP4 集锦", DefaultFilename: "RallyCut-highlights.mp4", Filters: []wruntime.FileFilter{{DisplayName: "MP4 视频", Pattern: "*.mp4"}}})
 	if err != nil {

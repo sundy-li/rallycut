@@ -168,6 +168,30 @@ type Label struct {
 	From   float64
 }
 
+// ExportPlanIfAny validates the timeline and returns no spans when this source
+// has nothing selected (or overlap resolution drops every selection). Multi
+// source exports use it to skip an empty video instead of blocking the others.
+func ExportPlanIfAny(rs []project.Rally, rules project.Rules, settings project.ExportSettings, duration float64) ([]Segment, [][]Label, error) {
+	if err := project.ValidateRules(rules); err != nil {
+		return nil, nil, err
+	}
+	if err := project.ValidateRallies(rs, duration); err != nil {
+		return nil, nil, err
+	}
+	resolved := ResolveOverlaps(rs, settings.Normalized().Overlap)
+	has := false
+	for _, r := range resolved {
+		if exported(r) {
+			has = true
+			break
+		}
+	}
+	if !has {
+		return []Segment{}, [][]Label{}, nil
+	}
+	return ExportPlan(rs, rules, settings, duration)
+}
+
 // ExportPlan is ExportSegments plus, for each span, the exported rallies it
 // contains in time order. A span can hold several rallies when padding or
 // overlaps merged them.

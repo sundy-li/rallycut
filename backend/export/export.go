@@ -36,7 +36,7 @@ func collect(p *project.Project) (jobs []inputSpan, normalize bool, audio bool, 
 	fingerprints = map[string]string{}
 	settings := p.ExportSettings.Normalized()
 	for _, source := range sources {
-		spans, labels, err := timeline.ExportPlan(source.Rallies, p.Rules, settings, source.Video.Duration)
+		spans, labels, err := timeline.ExportPlanIfAny(source.Rallies, p.Rules, settings, source.Video.Duration)
 		if err != nil {
 			return nil, false, false, nil, err
 		}
