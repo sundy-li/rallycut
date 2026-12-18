@@ -217,7 +217,8 @@ func Split(rs []project.Rally, id string, at float64) ([]project.Rally, error) {
 		right.Start = at
 		right.BoundaryBefore = false
 		right.StartReason = ""
-		right.ID = project.NewID()
+		// Multiple splits in one edit can share a clock tick on macOS.
+		right.ID = fmt.Sprintf("%s-%x", project.NewID(), len(rs))
 		left.Edited = true
 		right.Edited = true
 		out[i] = left

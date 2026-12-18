@@ -1094,6 +1094,11 @@ kbd {
 .rally-card:hover {
   background: #232c26;
 }
+.rally-card.multi-picked {
+  background: #263b34;
+  border-color: #508474;
+  box-shadow: inset 3px 0 #75efbf;
+}
 .rally-card.current {
   border-color: #5f7a4d;
   background: #2a3826;
@@ -2553,6 +2558,8 @@ body:has(.setup-screen) {
 .rally-context-menu {
   position: fixed;
   z-index: 60;
+  max-height: min(340px, 100vh - 16px);
+  overflow-y: auto;
   width: 230px;
   padding: 5px;
   border: 1px solid #3b493e;

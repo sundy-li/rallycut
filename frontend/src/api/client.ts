@@ -38,6 +38,7 @@ interface Backend {
   UpdateTimeline(rallies: Rally[], rules: Rules): Promise<Project>;
   SetExportSettings(settings: ExportSettings): Promise<Project>;
   SplitRally(id: string, at: number): Promise<Project>;
+  SplitRallies(ids: string[], at: number): Promise<Project>;
   MergeRallies(ids: string[]): Promise<Project>;
   ExportHighlights(): Promise<Job>;
   /** Copy the project brief (Markdown + JSON) for an AI agent; returns it. */

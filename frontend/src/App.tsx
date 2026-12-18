@@ -233,6 +233,7 @@ export default function App() {
   const [rallyOnly, setRallyOnly] = useState(loadRallyOnly);
   const video = useRef<HTMLVideoElement>(null);
   const previewEnd = useRef<number | null>(null);
+  const sequence = useRef<ReturnType<typeof playSpans>>([]);
   const p = state.project;
   projectID.current = p?.id;
   // While a fresh analysis runs, show provisional rounds as soon as the worker
@@ -808,6 +809,7 @@ export default function App() {
   function jump(t: number, end: number | null = null) {
     const next = Math.max(0, Math.min(duration, t));
     setPlayhead(next);
+    sequence.current = [];
     previewEnd.current = end;
     if (video.current) video.current.currentTime = next;
   }
@@ -1145,9 +1147,85 @@ export default function App() {
     x: number;
     y: number;
   } | null>(null);
+  // Row picks are temporary; only checkbox actions change export inclusion.
+  const [picks, setPicks] = useState<string[]>([]);
+  const anchor = useRef("");
+  const orderKey = JSON.stringify(visible.map((r) => r.id));
+  useEffect(() => {
+    anchor.current = "";
+    setPicks([]);
+    setRallyMenu(null);
+    sequence.current = [];
+  }, [p?.id, p?.active_source_id, orderKey]);
+  const picked = new Set(picks);
+  function pickRow(r: Rally, add: boolean, range: boolean) {
+    const a = visible.findIndex((item) => item.id === anchor.current);
+    if (range && a >= 0) {
+      const b = visible.indexOf(r);
+      const ids = visible
+        .slice(Math.min(a, b), Math.max(a, b) + 1)
+        .map((item) => item.id);
+      setPicks(add ? [...new Set([...picks, ...ids])] : ids);
+      setFocused(r.id);
+    } else {
+      anchor.current = r.id;
+      const ids = add
+        ? picked.has(r.id)
+          ? picks.filter((id) => id !== r.id)
+          : [...picks, r.id]
+        : [r.id];
+      setPicks(ids);
+      if (add) setFocused(ids.includes(r.id) ? r.id : (ids.at(-1) ?? ""));
+      else focus(r);
+    }
+  }
+  function openRowMenu(r: Rally, x: number, y: number) {
+    if (!picked.has(r.id)) {
+      anchor.current = r.id;
+      setPicks([r.id]);
+    }
+    setFocused(r.id);
+    setRallyMenu({
+      id: r.id,
+      x: Math.max(8, Math.min(x, window.innerWidth - 246)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 348)),
+    });
+  }
   const menuRally = rallyMenu
-    ? (rallies.find((rally) => rally.id === rallyMenu.id) ?? null)
+    ? visible.find((r) => r.id === rallyMenu.id)
     : null;
+  const menuRows = menuRally ? visible.filter((r) => picked.has(r.id)) : [];
+  const splittable = menuRows.filter(
+    (r) => playhead - r.start >= 0.04 && r.end - playhead >= 0.04,
+  );
+  function batchFlag(key: "selected" | "invalid" | "favorite", value: boolean) {
+    void update(
+      rallies.map((r) =>
+        !picked.has(r.id) || Boolean(r[key]) === value
+          ? r
+          : key === "selected"
+            ? { ...r, selected: value }
+            : { ...r, [key]: value, edited: true },
+      ),
+    );
+    setRallyMenu(null);
+  }
+  function previewPicked() {
+    if (!menuRally) return;
+    if (menuRows.length === 1) previewRally(menuRally);
+    else {
+      const spans = playSpans(menuRows, 0);
+      if (!spans.length) return;
+      setFocused(spans[0].id);
+      jump(spans[0].start);
+      sequence.current = spans;
+      void video.current?.play().catch(() => {
+        sequence.current = [];
+        setError("无法连播，请检查视频是否可用");
+      });
+    }
+    setRallyMenu(null);
+  }
   const toggleInvalidRally = (id: string) => {
     const target = rallies.find((rally) => rally.id === id);
     if (!target) return;
@@ -1223,8 +1301,25 @@ export default function App() {
     if (event.altKey) return;
     if (document.querySelector('[role="dialog"]')) return;
     if (event.key === "Escape") {
+      if (!rallyMenu) {
+        setPicks([]);
+        anchor.current = "";
+      }
       setMarkStart(null);
       setMarkHint("");
+      return;
+    }
+    if (rallyMenu) {
+      const key = event.key.toLowerCase();
+      if (["enter", "s", "m", "f", "x", "d"].includes(key)) {
+        event.preventDefault();
+        if (!event.repeat)
+          document
+            .querySelector<HTMLButtonElement>(
+              `.rally-context-menu [data-key="${key}"]`,
+            )
+            ?.click();
+      }
       return;
     }
     // Preview navigation: ←/→ skip by the chosen step, < / > change speed.
@@ -2061,6 +2156,22 @@ export default function App() {
                   onTimeUpdate={(e) => {
                     const v = e.currentTarget;
                     setPlayhead(v.currentTime);
+                    if (sequence.current.length) {
+                      if (v.paused || v.seeking) return;
+                      const target = rallyOnlyTarget(
+                        v.currentTime,
+                        sequence.current,
+                        0,
+                      );
+                      if (target === "stop") {
+                        sequence.current = [];
+                        v.pause();
+                      } else if (target) {
+                        setFocused(target.id);
+                        v.currentTime = target.start;
+                      }
+                      return;
+                    }
                     if (rallyOnlyActive) {
                       // Continue across rallies instead of pausing at the
                       // focused rally's end; jump over the gaps between them.
@@ -2501,7 +2612,9 @@ export default function App() {
                     {visible.map((r) => (
                       <div
                         key={r.id}
-                        className={`rally-card${r.id === focused ? " current" : ""}${r.invalid ? " invalid" : ""}${editingTime === r.id ? " editing-time" : ""}`}
+                        aria-pressed={picked.has(r.id)}
+                        title="Ctrl / ⌘ 点击多选，Shift 点击选择范围，右键批量操作"
+                        className={`rally-card${picked.has(r.id) ? " multi-picked" : ""}${r.id === focused ? " current" : ""}${r.invalid ? " invalid" : ""}${editingTime === r.id ? " editing-time" : ""}`}
                         onClick={(event) => {
                           if (
                             (event.target as HTMLElement).closest(
@@ -2509,22 +2622,20 @@ export default function App() {
                             )
                           )
                             return;
-                          focus(r);
+                          pickRow(
+                            r,
+                            event.ctrlKey || event.metaKey,
+                            event.shiftKey,
+                          );
                         }}
                         onContextMenu={(event) => {
                           event.preventDefault();
-                          setFocused(r.id);
-                          setRallyMenu({
-                            id: r.id,
-                            x: Math.max(
-                              8,
-                              Math.min(event.clientX, window.innerWidth - 246),
-                            ),
-                            y: Math.max(
-                              8,
-                              Math.min(event.clientY, window.innerHeight - 306),
-                            ),
-                          });
+                          // macOS maps Control-click to a context menu instead of a click.
+                          if (event.ctrlKey && /Mac/.test(navigator.platform)) {
+                            pickRow(r, true, event.shiftKey);
+                            return;
+                          }
+                          openRowMenu(r, event.clientX, event.clientY);
                         }}
                         onKeyDown={(event) => {
                           if (
@@ -2534,15 +2645,7 @@ export default function App() {
                             event.preventDefault();
                             const rect =
                               event.currentTarget.getBoundingClientRect();
-                            setFocused(r.id);
-                            setRallyMenu({
-                              id: r.id,
-                              x: Math.min(rect.left, window.innerWidth - 246),
-                              y: Math.min(
-                                rect.bottom,
-                                window.innerHeight - 306,
-                              ),
-                            });
+                            openRowMenu(r, rect.left, rect.bottom);
                           }
                         }}
                         tabIndex={0}
@@ -3048,61 +3151,87 @@ export default function App() {
           onContextMenu={(event) => event.preventDefault()}
         >
           <div className="context-title">
-            {rallyOriginLabel(menuRally)} · {timecode(menuRally.start)}—
-            {timecode(menuRally.end)}
+            {menuRows.length > 1
+              ? `已选 ${menuRows.length} 个回合`
+              : `${rallyOriginLabel(menuRally)} · ${timecode(menuRally.start)}—${timecode(menuRally.end)}`}
           </div>
-          <button
-            role="menuitem"
-            onClick={() => {
-              previewRally(menuRally);
-              setRallyMenu(null);
-            }}
-          >
-            <span>预览 / 定位</span>
+          {menuRows.some((r) => !r.selected) && (
+            <button
+              role="menuitem"
+              disabled={disabled}
+              onClick={() => batchFlag("selected", true)}
+            >
+              选择
+            </button>
+          )}
+          {menuRows.some((r) => r.selected) && (
+            <button
+              role="menuitem"
+              disabled={disabled}
+              onClick={() => batchFlag("selected", false)}
+            >
+              取消选择
+            </button>
+          )}
+          <button role="menuitem" data-key="enter" onClick={previewPicked}>
+            <span>{menuRows.length > 1 ? "连播所选回合" : "预览 / 定位"}</span>
             <kbd>Enter</kbd>
           </button>
+          {(["invalid", "favorite"] as const).map((key) => {
+            const label = key === "invalid" ? "无效分" : "精彩";
+            const shortcut = key === "invalid" ? "x" : "f";
+            const all = menuRows.every((r) => r[key]);
+            return [true, false].map(
+              (value) =>
+                menuRows.some((r) => Boolean(r[key]) !== value) && (
+                  <button
+                    key={key + String(value)}
+                    role="menuitem"
+                    data-key={value !== all ? shortcut : undefined}
+                    disabled={disabled}
+                    onClick={() => batchFlag(key, value)}
+                  >
+                    <span>
+                      {value ? "标记" : "取消"}
+                      {label}
+                    </span>
+                    {value !== all && <kbd>{shortcut.toUpperCase()}</kbd>}
+                  </button>
+                ),
+            );
+          })}
           <button
             role="menuitem"
-            disabled={disabled}
+            data-key="s"
+            disabled={disabled || !splittable.length}
+            title="仅拆分播放头两侧各至少有 0.04 秒的所选回合"
             onClick={() => {
-              toggleInvalidRally(menuRally.id);
+              if (splittable.length === 1) splitRallyAtPlayhead(splittable[0]);
+              else
+                void save(() =>
+                  api().SplitRallies(
+                    splittable.map((r) => r.id),
+                    playhead,
+                  ),
+                );
               setRallyMenu(null);
             }}
           >
-            <span>{menuRally.invalid ? "取消无效分" : "标记无效分"}</span>
-            <kbd>X</kbd>
-          </button>
-          <button
-            role="menuitem"
-            disabled={disabled}
-            onClick={() => {
-              toggleFavoriteRally(menuRally.id);
-              setRallyMenu(null);
-            }}
-          >
-            <span>{menuRally.favorite ? "取消精彩" : "标记精彩"}</span>
-            <kbd>F</kbd>
-          </button>
-          <button
-            role="menuitem"
-            disabled={
-              disabled ||
-              playhead <= menuRally.start ||
-              playhead >= menuRally.end
-            }
-            onClick={() => {
-              splitRallyAtPlayhead(menuRally);
-              setRallyMenu(null);
-            }}
-          >
-            <span>在播放头拆分</span>
+            <span>
+              在播放头拆分
+              {menuRows.length > 1
+                ? `（${splittable.length}/${menuRows.length}）`
+                : ""}
+            </span>
             <kbd>S</kbd>
           </button>
           <button
             role="menuitem"
-            disabled={disabled || selected.length < 2}
+            data-key="m"
+            disabled={disabled || menuRows.length < 2}
+            title="只能合并时间上相邻的选中行"
             onClick={() => {
-              mergeSelectedRallies();
+              void save(() => api().MergeRallies(menuRows.map((r) => r.id)));
               setRallyMenu(null);
             }}
           >
@@ -3112,9 +3241,10 @@ export default function App() {
           <button
             role="menuitem"
             className="danger"
+            data-key="d"
             disabled={disabled}
             onClick={() => {
-              deleteRally(menuRally.id);
+              void update(rallies.filter((r) => !picked.has(r.id)));
               setRallyMenu(null);
             }}
           >

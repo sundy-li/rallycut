@@ -725,10 +725,22 @@ func (a *App) SetExportSettings(settings project.ExportSettings) (*project.Proje
 }
 
 func (a *App) SplitRally(id string, at float64) (*project.Project, error) {
+	return a.SplitRallies([]string{id}, at)
+}
+
+// SplitRallies records one undo step even for overlapping manual and machine rows.
+func (a *App) SplitRallies(ids []string, at float64) (*project.Project, error) {
 	return a.mutateRecorded(func(p *project.Project) error {
-		rs, err := timeline.Split(p.Rallies, id, at)
-		if err != nil {
-			return err
+		if len(ids) == 0 {
+			return fmt.Errorf("请选择要拆分的回合")
+		}
+		rs := p.Rallies
+		for _, id := range ids {
+			next, err := timeline.Split(rs, id, at)
+			if err != nil {
+				return err
+			}
+			rs = next
 		}
 		p.Rallies = rs
 		p.ManualTimeline = true

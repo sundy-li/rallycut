@@ -15,6 +15,24 @@ func historyTestApp(t *testing.T) (*App, string) {
 	return newTestApp(t, p)
 }
 
+func TestBatchSplitIsAtomic(t *testing.T) {
+	a, _ := historyTestApp(t)
+	rows := []project.Rally{{ID: "a", Start: 1, End: 5}, {ID: "manual-b", Start: 2, End: 6}}
+	if _, err := a.UpdateTimeline(rows, a.current.Rules); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"a", "manual-b"}
+	if _, err := a.SplitRallies(ids, 1.5); err == nil || len(a.current.Rallies) != 2 {
+		t.Fatal("failed split must not leave a partial edit")
+	}
+	if p, err := a.SplitRallies(ids, 3); err != nil || len(p.Rallies) != 4 {
+		t.Fatalf("batch split failed: %v", err)
+	}
+	if p, err := a.Undo(); err != nil || len(p.Rallies) != 2 || p.Rallies[0].End != 5 {
+		t.Fatalf("one undo must restore both rows: %v", err)
+	}
+}
+
 func TestUndoRedoRestoresAndSavesTimeline(t *testing.T) {
 	a, path := historyTestApp(t)
 	if a.GetState().CanUndo {
