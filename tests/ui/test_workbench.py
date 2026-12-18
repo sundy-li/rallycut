@@ -233,6 +233,22 @@ def main():
         page.get_by_role('menuitem',name='选择',exact=True).click()
         expect(checked).to_have_count(3)
         rows.first.click()
+        # Timeline segments support the same Ctrl/Meta, Shift and right-click batching.
+        segments=page.locator('.timeline-segment')
+        timeline_picks=page.locator('.timeline-segment.multi-picked')
+        segments.nth(0).click()
+        segments.nth(2).click(modifiers=['Shift'])
+        expect(timeline_picks).to_have_count(3)
+        segments.nth(1).click(modifiers=['Control'])
+        expect(timeline_picks).to_have_count(2)
+        segments.nth(0).click(button='right')
+        expect(page.locator('.context-title')).to_have_text('已选 2 个回合')
+        expect(page.get_by_role('menuitem', name='取消选择', exact=True)).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(page.locator('.rally-context-menu')).to_have_count(0)
+        page.keyboard.press('Escape')
+        expect(timeline_picks).to_have_count(0)
+        segments.nth(0).click()
         # No native control overlay (it dims the frame on hover); playback is
         # driven by our own toolbar and by clicking the picture.
         assert page.locator('video').evaluate('(v)=>v.controls')==False

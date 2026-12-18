@@ -948,6 +948,10 @@ kbd {
   color: #202b18;
   border-color: #efffdc;
 }
+.timeline-segment.multi-picked {
+  box-shadow: 0 0 0 1px #75efbf;
+  filter: brightness(1.15);
+}
 .timeline-segment:hover,
 .timeline-segment:focus-visible {
   z-index: 5;

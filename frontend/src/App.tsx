@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { MutableRefObject } from "react";
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -1228,25 +1229,35 @@ export default function App() {
   // Row picks are temporary; only checkbox actions change export inclusion.
   const [picks, setPicks] = useState<string[]>([]);
   const anchor = useRef("");
+  const timelineAnchor = useRef("");
   const orderKey = JSON.stringify(visible.map((r) => r.id));
   useEffect(() => {
     anchor.current = "";
+    timelineAnchor.current = "";
     setPicks([]);
     setRallyMenu(null);
     sequence.current = [];
   }, [p?.id, p?.active_source_id, orderKey]);
   const picked = new Set(picks);
-  function pickRow(r: Rally, add: boolean, range: boolean) {
-    const a = visible.findIndex((item) => item.id === anchor.current);
+  function pickFromOrder(
+    r: Rally,
+    order: Rally[],
+    add: boolean,
+    range: boolean,
+    rangeAnchor: MutableRefObject<string>,
+  ) {
+    const a = order.findIndex((item) => item.id === rangeAnchor.current);
     if (range && a >= 0) {
-      const b = visible.indexOf(r);
-      const ids = visible
+      const b = order.findIndex((item) => item.id === r.id);
+      if (b < 0) return;
+      const ids = order
         .slice(Math.min(a, b), Math.max(a, b) + 1)
         .map((item) => item.id);
       setPicks(add ? [...new Set([...picks, ...ids])] : ids);
       setFocused(r.id);
     } else {
       anchor.current = r.id;
+      timelineAnchor.current = r.id;
       const ids = add
         ? picked.has(r.id)
           ? picks.filter((id) => id !== r.id)
@@ -1257,9 +1268,16 @@ export default function App() {
       else focus(r);
     }
   }
+  function pickRow(r: Rally, add: boolean, range: boolean) {
+    pickFromOrder(r, visible, add, range, anchor);
+  }
+  function pickTimeline(r: Rally, add: boolean, range: boolean) {
+    pickFromOrder(r, rallies, add, range, timelineAnchor);
+  }
   function openRowMenu(r: Rally, x: number, y: number) {
     if (!picked.has(r.id)) {
       anchor.current = r.id;
+      timelineAnchor.current = r.id;
       setPicks([r.id]);
     }
     setFocused(r.id);
@@ -1270,9 +1288,9 @@ export default function App() {
     });
   }
   const menuRally = rallyMenu
-    ? visible.find((r) => r.id === rallyMenu.id)
+    ? rallies.find((r) => r.id === rallyMenu.id)
     : null;
-  const menuRows = menuRally ? visible.filter((r) => picked.has(r.id)) : [];
+  const menuRows = menuRally ? rallies.filter((r) => picked.has(r.id)) : [];
   const splittable = menuRows.filter(
     (r) => playhead - r.start >= 0.04 && r.end - playhead >= 0.04,
   );
@@ -2574,14 +2592,36 @@ export default function App() {
                   <button
                     key={r.id}
                     aria-label={`第 ${index + 1} 回合，${timecode(r.start)} 至 ${timecode(r.end)}，点击跳转`}
-                    className={`timeline-segment ${r.selected ? "selected" : ""} ${r.id === focused ? "focused" : ""}`}
+                    aria-pressed={picked.has(r.id)}
+                    title="Ctrl / ⌘ 点击多选，Shift 点击选择范围，右键批量操作"
+                    className={`timeline-segment ${r.selected ? "selected" : ""} ${r.id === focused ? "focused" : ""} ${picked.has(r.id) ? "multi-picked" : ""}`}
                     style={{
                       left: `${(r.start / duration) * 100}%`,
                       width: `${((r.end - r.start) / duration) * 100}%`,
                     }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      focus(r);
+                      pickTimeline(r, e.ctrlKey || e.metaKey, e.shiftKey);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      // macOS maps Control-click to a context menu instead of a click.
+                      if (e.ctrlKey && /Mac/.test(navigator.platform)) {
+                        pickTimeline(r, true, e.shiftKey);
+                        return;
+                      }
+                      openRowMenu(r, e.clientX, e.clientY);
+                    }}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "ContextMenu" ||
+                        (e.shiftKey && e.key === "F10")
+                      ) {
+                        e.preventDefault();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        openRowMenu(r, rect.left, rect.bottom);
+                      }
                     }}
                   >
                     <span className="timeline-segment-tip" aria-hidden="true">
