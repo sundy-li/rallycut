@@ -72,6 +72,9 @@ func (a *App) Startup(ctx context.Context) {
 		return
 	}
 	a.dataDir = filepath.Join(dir, "RallyCut")
+	if analysis.RallyBallTrial {
+		a.dataDir += "-RallyBall-" + analysis.TrialName
+	}
 	if override := os.Getenv("RALLYCUT_DATA_DIR"); override != "" {
 		a.dataDir = override
 	}
@@ -175,10 +178,12 @@ func (a *App) GetState() State {
 		_, err := exec.LookPath(media.Binary(name))
 		deps[name] = err == nil
 	}
-	_, pythonErr := exec.LookPath(a.python)
-	deps["python3"] = a.python != "" && pythonErr == nil
-	deps["opencv_numpy"] = a.visionReady
-	deps["blurball_weights_torch"] = a.modelReady
+	if !analysis.Standalone() {
+		_, pythonErr := exec.LookPath(a.python)
+		deps["python3"] = a.python != "" && pythonErr == nil
+		deps["opencv_numpy"] = a.visionReady
+		deps["blurball_weights_torch"] = a.modelReady
+	}
 	state := State{Project: project.Clone(a.current), ProjectPath: a.projectPath, Dependencies: deps, Error: a.initError, CanUndo: a.current != nil && len(a.history.undo) > 0, CanRedo: a.current != nil && len(a.history.redo) > 0, Build: buildinfo.Get()}
 	if a.setup != nil {
 		state.Setup = a.setup.Status()
@@ -724,6 +729,22 @@ func (a *App) SetExportSettings(settings project.ExportSettings) (*project.Proje
 	})
 }
 
+// SetTable stores a user-marked main table for the active video; nil or empty clears it.
+// Results change only after the next analysis, which bypasses the cache for a new table.
+func (a *App) SetTable(bounds []float64) (*project.Project, error) {
+	return a.mutate(func(p *project.Project) error {
+		if len(bounds) == 0 {
+			p.Video.Table = nil
+			return nil
+		}
+		if err := project.ValidateTableBounds(bounds); err != nil {
+			return err
+		}
+		p.Video.Table = append([]float64{}, bounds...)
+		return nil
+	})
+}
+
 func (a *App) SplitRally(id string, at float64) (*project.Project, error) {
 	return a.mutateRecorded(func(p *project.Project) error {
 		rs, err := timeline.Split(p.Rallies, id, at)
@@ -862,7 +883,7 @@ func (a *App) startAnalysis(useCache bool) (project.Job, error) {
 		if hash != p.Video.Fingerprint {
 			return "", fmt.Errorf("原视频已变化，请重新导入")
 		}
-		cache := filepath.Join(a.dataDir, "cache", analysis.CacheKey(hash, analysis.BackendIdentity(a.dataDir))+".json")
+		cache := filepath.Join(a.dataDir, "cache", analysis.CacheKey(hash, analysis.BackendIdentity(a.dataDir)+analysis.TableIdentity(p.Video))+".json")
 		var cached analysis.Result
 		var result *analysis.Result
 		if useCache && storage.ReadJSON(cache, &cached) == nil && analysis.Validate(&cached, p.Video.Duration) == nil && cached.Model == analysis.Model {

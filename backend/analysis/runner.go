@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"rallycut/backend/childproc"
 	"rallycut/backend/media"
@@ -18,9 +19,7 @@ import (
 )
 
 const ProtocolVersion = 1
-const Model = "blurball-pretrained-v1"
 const ClassicalModel = "classical-av-v1"
-const WeightsSHA256 = "3545206c7155194ea654899d33579c88c9fd8e82c632cbdbae3b0c0ec3f2985f"
 
 type Request struct {
 	ProtocolVersion int     `json:"protocol_version"`
@@ -70,16 +69,35 @@ type Stream struct {
 // CacheKey also covers the inference backend (BackendIdentity): a Core ML
 // FP16 result must not be served for a torch MPS FP32 run or vice versa.
 func CacheKey(fingerprint, backend string) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%s:%s:%s", ProtocolVersion, Model+":"+WeightsSHA256, vision.Digest(), fingerprint, backend)))
+	model := Model + ":" + WeightsSHA256
+	if Postprocess != "" {
+		model += ":" + Postprocess // trial-only engine post-processing changes results for the same weights
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%s:%s:%s", ProtocolVersion, model, vision.Digest(), fingerprint, backend)))
 	return hex.EncodeToString(sum[:])
 }
 
 // BackendIdentity summarizes what vision/backends.py may pick up: runtime
 // overrides plus any local Core ML sidecar / ONNX artifact in the roots it
 // searches (data dir and working directory).
+func tableEnv(v project.Video) string {
+	if !RallyBallTrial || len(v.Table) != 4 {
+		return ""
+	}
+	return fmt.Sprintf("%.6f,%.6f,%.6f,%.6f", v.Table[0], v.Table[1], v.Table[2], v.Table[3])
+}
+
+// TableIdentity keys cached results by the user-marked table the engine will use.
+func TableIdentity(v project.Video) string {
+	if b := tableEnv(v); b != "" {
+		return ":table=" + b
+	}
+	return ""
+}
+
 func BackendIdentity(dataDir string) string {
 	hash := sha256.New()
-	for _, key := range []string{"RALLYCUT_RUNTIME", "RALLYCUT_COREML_MODEL", "RALLYCUT_ONNX_MODEL", "RALLYCUT_INFERENCE_DEVICE", "RALLYCUT_BRIDGE_GAP"} {
+	for _, key := range []string{"RALLYCUT_RUNTIME", "RALLYCUT_COREML_MODEL", "RALLYCUT_ONNX_MODEL", "RALLYCUT_INFERENCE_DEVICE", "RALLYCUT_BRIDGE_GAP", "RALLYCUT_TABLE_BOUNDS"} {
 		fmt.Fprintf(hash, "%s=%s\n", key, os.Getenv(key))
 	}
 	if Standalone() {
@@ -175,9 +193,13 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 		req.AudioPath = path
 	}
 	data, _ := json.Marshal(req)
-	cmd := childproc.CommandContext(ctx, python, "-u", worker)
-	env, native := workerEnvironment(v, model)
-	if Standalone() && model == Model {
+	var cmd *exec.Cmd
+	var env []string
+	var native bool
+	if Standalone() {
+		if model != Model {
+			return nil, fmt.Errorf("原生模式不支持检测器 %q", model)
+		}
 		if !nativeInput(v) {
 			return nil, fmt.Errorf("Rust 独立模式不支持该视频的编码、尺寸或旋转")
 		}
@@ -186,8 +208,20 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 			return nil, err
 		}
 		cmd = childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", "4")
-		env = append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath)
+		env = append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath,
+			"RALLYCUT_DESKTOP_MODEL="+Model, "RALLYCUT_DESKTOP_WEIGHTS="+WeightsSHA256)
+		if RallyBallTrial {
+			// Drop candidates at spots that keep firing (lamps, reflections); see engine/core/src/hotspots.rs.
+			// and keep candidates near the Rust-calibrated main table (engine/core/src/play_zone.rs).
+			env = append(env, "RALLYCUT_HOTSPOTS=1", "RALLYCUT_TABLE=1") // see Postprocess
+			if b := tableEnv(v); b != "" {
+				env = append(env, "RALLYCUT_TABLE_BOUNDS="+b) // last value wins over an inherited one
+			}
+		}
 		native = true
+	} else {
+		cmd = childproc.CommandContext(ctx, python, "-u", worker)
+		env, native = workerEnvironment(v, model)
 	}
 	if native {
 		configureWorker(cmd)

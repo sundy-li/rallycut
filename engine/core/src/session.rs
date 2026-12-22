@@ -1,6 +1,7 @@
 //! Host-neutral incremental analysis. One observation per scored frame, with immutable geometry.
 use crate::{
     activity::Segment,
+    hotspots::Hotspots,
     play_area::off_play_tracks,
     rallies::{rounded, Analysis},
     tracking::{Track, Tracker},
@@ -28,6 +29,8 @@ pub struct Session {
     last: Option<f64>,
     detected: usize,
     count: usize,
+    // Opt-in (RALLYCUT_HOTSPOTS=1): drop candidates at spots that keep firing. Read on the first frame.
+    hotspots: Option<Option<Hotspots>>,
 }
 impl Session {
     pub fn preview(&self, duration: f64, cuts: Vec<f64>) -> Vec<Value> {
@@ -71,6 +74,16 @@ impl Session {
             points.len() <= 8 && points.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
             "invalid model output"
         );
+        let filtered;
+        let points = match self.hotspots.get_or_insert_with(|| {
+            (std::env::var("RALLYCUT_HOTSPOTS").as_deref() == Ok("1")).then(Hotspots::default)
+        }) {
+            Some(h) => {
+                filtered = h.filter(t, points);
+                &filtered[..]
+            }
+            None => points,
+        };
         if self.previous.as_ref() != Some(g) {
             ensure!(
                 g.start.is_finite()

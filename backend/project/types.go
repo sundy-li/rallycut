@@ -22,6 +22,9 @@ type Video struct {
 	Codec       string  `json:"codec"`
 	BitRate     int64   `json:"bit_rate"`
 	Rotation    int     `json:"rotation"`
+	// Table is a user-marked main table [left, top, right, bottom], normalized to the frame.
+	// It replaces automatic table calibration for this video when the analysis supports it.
+	Table []float64 `json:"table,omitempty"`
 }
 
 type Rally struct {
@@ -489,6 +492,11 @@ func (p *Project) Validate() error {
 	}
 	if err := ValidateRules(p.Rules); err != nil {
 		return err
+	}
+	if len(p.Video.Table) > 0 {
+		if err := ValidateTableBounds(p.Video.Table); err != nil {
+			return err
+		}
 	}
 	if err := ValidateExport(p.ExportSettings); err != nil {
 		return err

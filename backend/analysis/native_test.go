@@ -77,6 +77,10 @@ func TestNativeEmbeddedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if result.Model != Model || result.Summary.Method != Model || result.Summary.WeightsSHA256 != WeightsSHA256 {
+		t.Fatal("unexpected native model identity")
+	}
+	t.Logf("%s: %d frames, %d tracks, %d rallies", result.Model, result.Summary.DecodedFrames, len(result.Tracks), len(result.Rallies))
 	if updates < 2 || result.Summary.Decoder != "rust-ffmpeg" || result.Summary.CameraCuts != 2 || len(result.Tracks) == 0 {
 		t.Fatal("missing live preview, tracks or cuts")
 	}

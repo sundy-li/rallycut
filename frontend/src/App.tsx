@@ -112,6 +112,7 @@ import { clampedBoundary, markedRange } from "./lib/marks";
 import type { OverlayStream } from "./lib/stream";
 import { SetupScreen } from "./components/SetupScreen";
 import { mergeSetup } from "./lib/setup";
+import TableMarker from "./components/TableMarker";
 import TrajectoryOverlay, {
   validTableBounds,
 } from "./components/TrajectoryOverlay";
@@ -225,6 +226,7 @@ export default function App() {
   const [previewRevision, setPreviewRevision] = useState(0);
   const [showTracks, setShowTracks] = useState(false);
   const [showTable, setShowTable] = useState(false);
+  const [markingTable, setMarkingTable] = useState(false);
   const [showRallyCaption, setShowRallyCaption] = useState(false);
   // Preview-only speed / skip step; remembered locally, never exported.
   const [playbackRate, setPlaybackRate] = useState(loadRate);
@@ -312,13 +314,15 @@ export default function App() {
     }
     return p?.analysis?.table_bounds;
   };
+  // A user-marked table is the one the next analysis uses, so it wins after a run.
+  const manualTable = validTableBounds(p?.video.table) ? p?.video.table : undefined;
   const overlayBounds = liveStream
     ? playhead >= (liveStream.tableStart ?? 0)
       ? liveStream.table
       : undefined
     : job?.status === "running" && job.kind === "analysis"
       ? undefined
-      : tableBoundsAt(playhead);
+      : (manualTable ?? tableBoundsAt(playhead));
   const canShowTracks = overlayTracks.length > 0;
   const canShowTable = validTableBounds(overlayBounds);
   const active = rallies.find((r) => r.id === focused);
@@ -1457,9 +1461,10 @@ export default function App() {
   // Installed machines that do have to verify (first launch after an update)
   // stay on the splash too: the setup screen is for environments that need a
   // user decision, not for a routine self-check.
+  const nativeRuntime = state.setup?.runtime_mode === "native";
   const verifyingInstalled =
     state.setup?.state === "checking" &&
-    state.setup?.runtime_mode === "installed";
+    (nativeRuntime || state.setup?.runtime_mode === "installed");
   if (!loaded || state.setup?.state === "opening" || verifyingInstalled) {
     return (
       <main className="app-opening" aria-busy="true">
@@ -1471,6 +1476,28 @@ export default function App() {
     );
   }
   const setup = state.setup;
+  if (!environmentReady && nativeRuntime) {
+    return (
+      <main className="setup-screen">
+        <section className="setup-card">
+          <h1>本地运行环境检查未通过</h1>
+          <p role="alert">{setup?.error || setup?.message}</p>
+          {setup?.checks
+            ?.filter((check) => !check.ready)
+            .map((check) => (
+              <p key={check.id}>{check.label}</p>
+            ))}
+          <button
+            className="button primary"
+            disabled={setupRetrying}
+            onClick={() => void retrySetup(true)}
+          >
+            重新检测
+          </button>
+        </section>
+      </main>
+    );
+  }
   if (!environmentReady) {
     return (
       <SetupScreen
@@ -2139,7 +2166,21 @@ export default function App() {
                   </span>
                 </>
               )}
-              {p && !videoError && (showTracks || showTable) && (
+              {p && !videoError && markingTable && (
+                <TableMarker
+                  aspect={p.video.width / p.video.height}
+                  onCancel={() => setMarkingTable(false)}
+                  onSave={(bounds) =>
+                    void run(() => api().SetTable(bounds)).then((ok) => {
+                      if (ok) {
+                        setMarkingTable(false);
+                        setShowTable(true);
+                      }
+                    })
+                  }
+                />
+              )}
+              {p && !videoError && !markingTable && (showTracks || showTable) && (
                 <TrajectoryOverlay
                   tracks={overlayTracks}
                   time={playhead}
@@ -2341,6 +2382,34 @@ export default function App() {
                   >
                     {showTable ? "隐藏球桌" : "显示球桌"}
                   </button>
+                  <button
+                    className="text-button overlay-toggle"
+                    data-layer="mark-table"
+                    disabled={!p || videoError || running}
+                    aria-pressed={markingTable}
+                    title={
+                      manualTable
+                        ? "已手动标记球桌；可重新标记，保存后重新分析生效"
+                        : "自动检测不准时，在画面上点出球桌四个角"
+                    }
+                    onClick={() => {
+                      video.current?.pause();
+                      setMarkingTable((value) => !value);
+                    }}
+                  >
+                    {manualTable ? "重标球桌" : "标记球桌"}
+                  </button>
+                  {manualTable && !markingTable && (
+                    <button
+                      className="text-button overlay-toggle"
+                      data-layer="clear-table"
+                      disabled={running}
+                      title="清除手动标记，恢复自动检测球桌"
+                      onClick={() => void run(() => api().SetTable([]))}
+                    >
+                      清除标记
+                    </button>
+                  )}
                   <button
                     className="text-button overlay-toggle"
                     data-layer="rallies"
@@ -3178,10 +3247,9 @@ export default function App() {
               项目包含原视频的绝对路径，不包含视频本身。换机器或移动原片前请备份。新分析只更新原始候选，不覆盖人工编辑。
             </p>
             <div className="notice">
-              本机需要 Python 3.12、OpenCV / NumPy、FFmpeg 和 FFprobe。首次运行
-              just setup 安装基础依赖，再运行 just setup-model 安装 PyTorch
-              和官方权重（仅本地验证）。使用说明、模型许可证核查清单与下一步计划见
-              README / docs。
+              {nativeRuntime
+                ? "本机使用 Rust 和 Core ML 分析视频，使用 FFmpeg 和 FFprobe 处理媒体。"
+                : "本机需要 Python 3.12、OpenCV / NumPy、FFmpeg 和 FFprobe。首次运行 just setup 安装基础依赖，再运行 just setup-model 安装 PyTorch 和官方权重（仅本地验证）。使用说明、模型许可证核查清单与下一步计划见 README / docs。"}
             </div>
             <button
               className="button primary full"

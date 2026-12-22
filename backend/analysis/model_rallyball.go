@@ -1,0 +1,13 @@
+//go:build rallyball
+
+package analysis
+
+// RallyBall S1617: 0.5 E16 + 0.5 E17 weight average, rallyball runs/cx-soup/e16e17.
+// Digests of the exported Core ML FP16 package files.
+const RallyBallTrial = true
+const TrialName = "S1617"
+const Model = "rallyball-s1617"
+const WeightsSHA256 = "c4a08f8a71917e45a66dd71c728403b9a858486779fca4ba8ff537606fd9e8d9"
+const ManifestSHA256 = "58116a9862e18b83b324b1a8ff39ef49bdad40c97b6cd7cf806daa90cc26c973"
+const SpecSHA256 = "55c566ccd3a881db3136df5f6e2706ce13a49d77880571cd066aa6033e918234"
+const Postprocess = "hotspots-v1+table-v2"
