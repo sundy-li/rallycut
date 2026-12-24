@@ -16,6 +16,7 @@ import (
 	"rallycut/backend/media"
 	"rallycut/backend/project"
 	"rallycut/vision"
+	"runtime"
 )
 
 const ProtocolVersion = 1
@@ -207,7 +208,7 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 		if err != nil {
 			return nil, err
 		}
-		cmd = childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", "4")
+		cmd = childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", fmt.Sprint(bgrWorkers(runtime.NumCPU())))
 		env = append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath,
 			"RALLYCUT_DESKTOP_MODEL="+Model, "RALLYCUT_DESKTOP_WEIGHTS="+WeightsSHA256)
 		if RallyBallTrial {
@@ -379,4 +380,11 @@ func parseObserved(reader io.Reader, jobID string, duration float64, progress fu
 		return nil, fmt.Errorf("算法进程未输出 result")
 	}
 	return result, nil
+}
+
+// bgrWorkers sizes the engine's full-resolution BGR conversion pool. With VideoToolbox decoding,
+// 4K is conversion-bound: 8 workers took 0014 from 171 s to 132 s on an 18-core M5 Max, output
+// unchanged. Smaller Macs keep the previous 4.
+func bgrWorkers(cpus int) int {
+	return max(4, min(8, cpus/2))
 }

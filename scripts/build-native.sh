@@ -21,6 +21,8 @@ case "$target" in
     arch=arm64; [[ $target == x86_64* ]] && arch=x86_64
     export MACOSX_DEPLOYMENT_TARGET=13.0
     flags=(--target-os=darwin --arch="$arch" --cc="/usr/bin/clang -arch $arch" --install-name-dir=@loader_path)
+    # VideoToolbox hardware decoding (Apple system framework, LGPL-compatible); engine/src/hwdec.rs.
+    flags+=(--enable-videotoolbox --enable-hwaccel=h264_videotoolbox,hevc_videotoolbox)
     [[ $arch == x86_64 ]] && flags+=(--disable-x86asm)
     [[ $(uname -m) == "$arch" ]] || flags+=(--enable-cross-compile)
     ;;
@@ -32,14 +34,14 @@ case "$target" in
     ;;
   *) echo 'unsupported engine target' >&2; exit 1;;
 esac
-if [[ ! -f $prefix/.ready-v2 ]]; then
+if [[ ! -f $prefix/.ready-v3 ]]; then
   work=$(mktemp -d "$base/src.XXXXXX")
   tar xf "$archive" -C "$work" --strip-components=1
   cd "$work"
   ./configure --prefix="$prefix" --disable-autodetect --disable-static --enable-shared --disable-programs --disable-doc --disable-network --disable-debug --disable-everything --disable-avdevice --disable-avfilter --disable-swresample --disable-hwaccels --enable-protocol=file --enable-demuxer=mov,matroska,avi,mpegts --enable-parser=h264,hevc --enable-decoder=h264,hevc --disable-gpl --disable-nonfree "${flags[@]}"
   make -j "${JOBS:-8}" install
   cp COPYING.LGPLv2.1 "$prefix/FFmpeg-LGPL-2.1.txt"
-  touch "$prefix/.ready-v2"
+  touch "$prefix/.ready-v3"
   cd "$cache"; rm -rf "$work"
 fi
 export FFMPEG_DIR="$prefix"
