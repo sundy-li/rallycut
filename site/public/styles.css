@@ -56,7 +56,7 @@ main>section {padding:var(--space) var(--gutter); border-bottom:1px solid var(--
 .art-caption,.cut-strip figcaption,.version-line {display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem; color:var(--sub)}
 .art-caption {padding:.65rem 1rem; background:var(--wash)}
 .demo-card video {display:block; width:100%; height:auto; aspect-ratio:16/9; background:#15271f}
-.primary-demo video {aspect-ratio:auto 1920/1128}
+.primary-demo video {aspect-ratio:auto 1920/1150}
 .demo-card figcaption {padding:.85rem 1.1rem .25rem}
 .demo-card strong,.demo-card figcaption span {display:block}
 .demo-card figcaption span,.demo-download,.export-note,.access-note {font-size:.84rem; color:var(--sub)}

@@ -159,7 +159,7 @@ test('workbench is the primary hero video and exported highlights are a later se
 });
 test('trimmed workbench recording replaces the screenshot without replacing the export demo', async () => {
   const html = await fs.readFile(path.join(dist, 'index.html'), 'utf8');
-  for (const term of ['id="workbench"', 'id="demo"', 'id="workbench-video"', 'id="export-demo-video"', 'src="/media/rallycut-workbench.mp4"', 'poster="/media/rallycut-workbench-poster.webp"', '已剪去开头 1 秒', '无音轨', '回合列表', '回合时间轴', '复核与导出']) assert.ok(html.includes(term), term);
+  for (const term of ['id="workbench"', 'id="demo"', 'id="workbench-video"', 'id="export-demo-video"', 'src="/media/rallycut-workbench.mp4"', 'poster="/media/rallycut-workbench-poster.webp"', '只播回合', '无音轨', '回合列表', '回合时间轴', '复核与导出']) assert.ok(html.includes(term), term);
   assert.equal(html.includes('rallycut-workbench.webp'), false);
   assert.equal((html.match(/<video /g) || []).length, 2);
   assert.equal((html.match(/controls playsinline preload="none"/g) || []).length, 2);

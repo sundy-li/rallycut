@@ -30,7 +30,7 @@ Then just ask, for example, “find the rallies in ~/Videos/match.mp4 and export
 
 [![RallyCut screen recording: playing the source video with the rally list and timeline](site/public/media/rallycut-workbench-preview.gif)](https://rallycut-app.pages.dev/en/#workbench)
 
-**Review rallies one by one on the right; see the whole match on the timeline below.** Click the animation to watch the 19-second screen recording (first second trimmed, no audio). Click a rally to replay it, adjust its start and end, tick the clips you want, then export.
+**Review rallies one by one on the right; see the whole match on the timeline below.** Click the animation to watch the 22-second screen recording: after analysis, “rallies only” playback runs through several rallies, with the ball trajectory in orange (no audio). Click a rally to replay it, adjust its start and end, tick the clips you want, then export.
 
 <details>
 <summary>More: what an exported highlight looks like</summary>
