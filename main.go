@@ -8,6 +8,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"log"
 	"rallycut/backend"
+	"rallycut/backend/analysis"
 	"rallycut/backend/childproc"
 )
 
@@ -33,8 +34,13 @@ func main() {
 	messages.ContactAdmin = "运行 RallyCut 需要 Microsoft WebView2，请联系系统管理员协助安装。"
 	messages.InvalidFixedWebview2 = "配置的 WebView2 目录不可用，请检查路径与版本。"
 	messages.WebView2ProcessCrash = "窗口运行环境意外退出，请重新启动 RallyCut。"
+	title, lockID := "RallyCut · 本地乒乓球剪辑", "rallycut-desktop-f4b2c1"
+	if analysis.RallyBallTrial {
+		title = "RallyCut · RallyBall " + analysis.TrialName
+		lockID += "-rallyball-" + analysis.TrialName
+	}
 	if err := wails.Run(&options.App{
-		Title: "RallyCut · 本地乒乓球剪辑", Width: 1440, Height: 940,
+		Title: title, Width: 1440, Height: 940,
 		// 960x600 keeps the desktop usable on 1366x768 laptops (especially at
 		// 125% scaling, where the work area is only ~1093x574 DIP); the layout
 		// has compact rules down to 660px height.
@@ -43,7 +49,7 @@ func main() {
 		// same project JSON and analysis cache. The second launch now just
 		// focuses the running window.
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "rallycut-desktop-f4b2c1",
+			UniqueId: lockID,
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
 				app.FocusWindow()
 			},

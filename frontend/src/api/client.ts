@@ -37,6 +37,8 @@ interface Backend {
   CancelJob(): Promise<void>;
   UpdateTimeline(rallies: Rally[], rules: Rules): Promise<Project>;
   SetExportSettings(settings: ExportSettings): Promise<Project>;
+  /** Store a user-marked main table for the active video; an empty list clears it. */
+  SetTable(bounds: number[]): Promise<Project>;
   SplitRally(id: string, at: number): Promise<Project>;
   SplitRallies(ids: string[], at: number): Promise<Project>;
   MergeRallies(ids: string[]): Promise<Project>;

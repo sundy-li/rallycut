@@ -60,6 +60,9 @@ pub struct Stats {
     pub count: usize,
     pub ended: Option<Instant>,
     pub session: Session,
+    /// With RALLYCUT_TABLE=1: every scored frame as (time, shot, shot start, table bounds, candidates),
+    /// so the final result can be rebuilt with the table filter once the table is validated.
+    pub log: Vec<(f64, usize, f64, Vec<f64>, Vec<[f64; 3]>)>,
 }
 
 pub struct Forward {
@@ -104,6 +107,16 @@ impl Forward {
                 let mut stats = Stats::default();
                 ready.send(())?;
                 let mut peaks = crate::peaks::Peaks::default();
+                // Evaluation only: RALLYCUT_DUMP_POINTS=<file> writes [t, shot, shot_start, candidates] per scored frame.
+                let mut dump = match std::env::var_os("RALLYCUT_DUMP_POINTS").filter(|p| !p.is_empty()) {
+                    Some(p) => Some(std::io::BufWriter::new(std::fs::File::create(p)?)),
+                    None => None,
+                };
+                let table = std::env::var("RALLYCUT_TABLE").as_deref() == Ok("1");
+                // A user-marked table is shown live; automatic tables only after validation.
+                let live_table: Vec<f64> = std::env::var("RALLYCUT_TABLE_BOUNDS").ok().filter(|_| table)
+                    .and_then(|v| v.split(',').map(|x| x.trim().parse().ok()).collect::<Option<Vec<f64>>>())
+                    .filter(|b| b.len() == 4).unwrap_or_default();
                 let mut next=0.;let mut sent=0;let mut cuts=vec![];let mut shot=0;
                 let mut refresh=Instant::now();let mut rallies=vec![];
                 for (mut slot, n, size, frames) in jobs {
@@ -128,7 +141,15 @@ impl Forward {
                         for ((_,t,g),row) in frames.iter().zip(&stats.points){
                             let from=stats.session.accepted().len();
                             if g.shot!=shot {cuts.push(g.start);shot=g.shot;}
-                            stats.session.observe(*t,g,row)?;
+                            if let Some(d)=&mut dump {writeln!(d,"{}",serde_json::json!([t,g.shot,g.start,row]))?;}
+                            // Table bounds (RALLYCUT_TABLE=1) are only used to filter candidates after the run.
+                            if table {
+                                stats.log.push((*t,g.shot,g.start,g.bounds.clone(),row.clone()));
+                                let plain=Geometry{shot:g.shot,start:g.start,..Default::default()};
+                                stats.session.observe(*t,&plain,row)?;
+                            } else {
+                                stats.session.observe(*t,g,row)?;
+                            }
                             ranges.push(from..stats.session.accepted().len());
                         }
                         if let Some((id,duration))=&job {
@@ -143,7 +164,7 @@ impl Forward {
                                 sent=stats.session.accepted().len();
                                 let mut out=std::io::stdout().lock();
                                 writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"progress","progress":(t/duration).min(0.99),"message":"Rust / Core ML"}))?;
-                                writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"candidates","processed_seconds":t,"rallies":rallies,"tracks":rows,"table_bounds":[]}))?;out.flush()?;
+                                writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"candidates","processed_seconds":t,"rallies":rallies,"tracks":rows,"table_bounds":live_table}))?;out.flush()?;
                             }
                         }
                         if preview {

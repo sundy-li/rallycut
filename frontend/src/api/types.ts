@@ -10,6 +10,8 @@ export interface Video {
   codec: string;
   bit_rate: number;
   rotation: number;
+  /** User-marked main table [left, top, right, bottom], normalized. */
+  table?: number[];
 }
 export interface Rally {
   id: string;
@@ -217,7 +219,7 @@ export interface SetupState {
   revision?: number;
   state: "opening" | "checking" | "required" | "running" | "ready" | "failed";
   platform?: string;
-  runtime_mode?: "bundle" | "installed" | "legacy";
+  runtime_mode?: "bundle" | "installed" | "legacy" | "native";
   checks?: { id: string; label: string; ready: boolean }[];
   indeterminate?: boolean;
   step: string;

@@ -2,7 +2,14 @@
 # Wails dev and build share build/bin. Publish an independent production copy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-wails build -clean -ldflags "$(bash scripts/build-ldflags.sh)"
+name=RallyCut
+flags=(-clean)
+if [[ ${1:-} == rallyball ]]; then
+  [[ $(uname -sm) == 'Darwin arm64' ]] || exit 1
+  name=RallyCut-RallyBall-$(sed -n 's/^const TrialName = "\(.*\)"$/\1/p' backend/analysis/model_rallyball.go)
+  flags+=(-tags rallyball)
+fi
+wails build "${flags[@]}" -ldflags "$(bash scripts/build-ldflags.sh)"
 
 if [[ "$(uname -s)" != Darwin ]]; then
   echo 'Production binary built in build/bin.'
@@ -27,7 +34,8 @@ trap 'rm -rf "$stage"' EXIT
 ditto "$source_app" "$stage/RallyCut.app"
 verify_production "$stage/RallyCut.app"
 codesign --verify --deep --strict "$stage/RallyCut.app"
-rm -rf "$PWD/build/release/RallyCut.app"
-mv "$stage/RallyCut.app" "$PWD/build/release/RallyCut.app"
-echo "Standalone app: $PWD/build/release/RallyCut.app"
-echo 'Run: just run (this copy is not overwritten by wails dev)'
+dest="$PWD/build/release/$name.app"
+rm -rf "$dest"
+mv "$stage/RallyCut.app" "$dest"
+echo "Standalone app: $dest"
+echo "Run: open '$dest'"

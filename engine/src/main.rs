@@ -14,6 +14,7 @@ mod forward;
 mod native;
 #[cfg(any(feature = "coreml", feature = "ort"))]
 use rallycut_core::peaks;
+mod hwdec;
 mod pool;
 
 use rallycut_core::affine::rgb_chw;
@@ -23,6 +24,161 @@ fn channel_order() {
     let mut out = [0; 6];
     rgb_chw(&[1, 2, 3, 4, 5, 6], &mut out);
     assert_eq!(out, [3, 6, 2, 5, 1, 4]);
+}
+
+/// Table candidates on frames sampled every 5 s over the first 8 minutes (set-up time and camera
+/// adjustment often fill the first seconds). Each frame is probed with the search band shifted down
+/// 0/60/120 px so low tables are reachable. Returns the agreed normalized box, if any.
+fn seed_table(path: &str, limit: f64) -> Result<Option<[f64; 4]>> {
+    let mut input = format::input(&path)?;
+    let stream = input
+        .streams()
+        .best(ffmpeg::media::Type::Video)
+        .context("no video stream")?;
+    let index = stream.index();
+    let time_base = f64::from(stream.time_base());
+    let origin = stream.start_time();
+    let mut context = codec::context::Context::from_parameters(stream.parameters())?;
+    context.set_threading(codec::threading::Config {
+        kind: codec::threading::Type::Frame,
+        ..codec::threading::Config::count(2)
+    });
+    hwdec::attach(&mut context);
+    let mut decoder = context.decoder().video()?;
+    let (dw, dh) = (decoder.width(), decoder.height());
+    // Created on the first frame: hardware frames arrive as NV12/P010, not the stream format.
+    let mut scaler: Option<scaling::Context> = None;
+    let (mut frame, mut out) = (Video::empty(), Video::empty());
+    let mut packed = vec![0u8; 960 * 540 * 3];
+    let mut samples = vec![];
+    let mut target = 0.;
+    while target <= limit.min(480.) {
+        let ts = (target * 1e6) as i64;
+        input.seek(ts, ..ts + 1)?;
+        decoder.flush();
+        let mut found = None;
+        for (s, packet) in input.packets() {
+            if s.index() != index {
+                continue;
+            }
+            decoder.send_packet(&packet)?;
+            while decoder.receive_frame(&mut frame).is_ok() {
+                let t = (frame.timestamp().unwrap_or(origin) - origin) as f64 * time_base;
+                if t + 1e-3 >= target {
+                    hwdec::download(&mut frame)?;
+                    if scaler.is_none() {
+                        scaler = Some(scaling::Context::get(
+                            frame.format(),
+                            dw,
+                            dh,
+                            format::Pixel::BGR24,
+                            960,
+                            540,
+                            scaling::flag::Flags::AREA,
+                        )?);
+                    }
+                    scaler.as_mut().unwrap().run(&frame, &mut out)?;
+                    found = Some(t);
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        let Some(t) = found else { break };
+        for (row, dst) in out
+            .data(0)
+            .chunks(out.stride(0))
+            .zip(packed.chunks_exact_mut(960 * 3))
+        {
+            dst.copy_from_slice(&row[..960 * 3]);
+        }
+        let mut boxes = vec![];
+        for dy in [0usize, 60, 120] {
+            let mut shifted = vec![0u8; packed.len()];
+            shifted[..(540 - dy) * 2880].copy_from_slice(&packed[dy * 2880..]);
+            if let Some(sample) = rallycut_core::table::probe(&shifted, t) {
+                boxes.extend(sample.items.iter().map(|c| {
+                    let [l, top, r, b] = c.bounds;
+                    [l, top + dy as f64, r, b + dy as f64]
+                }));
+            }
+        }
+        samples.push((t, boxes));
+        target = t.max(target) + 5.;
+    }
+    Ok(rallycut_core::play_zone::seed(&samples))
+}
+
+/// Rebuild the analysis with candidates outside the main-table play zone removed, if the table
+/// (per-shot calibration, else the 8-minute seed) contains the long strokes of the unfiltered run.
+/// Returns the coverage and, when accepted, the filtered result.
+#[cfg(any(feature = "coreml", feature = "ort"))]
+fn table_filtered(
+    log: &[(f64, usize, f64, Vec<f64>, Vec<[f64; 3]>)],
+    seed: Option<[f64; 4]>,
+    manual: bool,
+    unfiltered: &serde_json::Value,
+    finish: impl FnOnce(rallycut_core::session::Session) -> Result<serde_json::Value>,
+) -> Result<(Option<f64>, Option<serde_json::Value>)> {
+    use rallycut_core::{
+        play_zone,
+        session::{Geometry, Session},
+    };
+    let seed = seed.map(Vec::from);
+    let table = |i: usize| -> Option<&[f64]> {
+        // A user-marked table wins over per-shot calibration.
+        let b = &log[i].3;
+        if b.len() == 4 && !manual {
+            Some(b)
+        } else {
+            seed.as_deref()
+        }
+    };
+    let at = |t: f64| {
+        table(
+            log.partition_point(|f| f.0 < t - 1e-6)
+                .min(log.len().saturating_sub(1)),
+        )
+    };
+    let tracks: Vec<Vec<[f64; 3]>> = unfiltered["tracks"]
+        .as_array()
+        .context("tracks")?
+        .iter()
+        .map(|tr| {
+            tr["points"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    [
+                        p["t"].as_f64().unwrap_or(0.),
+                        p["x"].as_f64().unwrap_or(0.),
+                        p["y"].as_f64().unwrap_or(0.),
+                    ]
+                })
+                .collect()
+        })
+        .collect();
+    let coverage = play_zone::coverage(at, &tracks);
+    if !coverage.is_some_and(|c| c >= play_zone::MIN_COVERAGE) {
+        return Ok((coverage, None));
+    }
+    let mut session = Session::default();
+    for (i, (t, shot, start, _, raw)) in log.iter().enumerate() {
+        let g = Geometry {
+            shot: *shot,
+            start: *start,
+            ..Default::default()
+        };
+        let kept = match table(i) {
+            Some(b) => play_zone::filter(b, raw),
+            None => raw.clone(),
+        };
+        session.observe(*t, &g, &kept)?;
+    }
+    Ok((coverage, Some(finish(session)?)))
 }
 
 fn main() -> Result<()> {
@@ -81,6 +237,10 @@ fn main() -> Result<()> {
     let portable = mode == "portable";
     let desktop = mode == "desktop";
     let standalone = mode == "local" || desktop;
+    // CPU-only evaluation: decode, camera cuts and Rust table calibration, one JSON line per geometry change.
+    let table_only = mode == "table";
+    // Opt-in Rust table calibration for local/desktop (RALLYCUT_TABLE=1); `table` mode always uses it.
+    let table = table_only || (standalone && std::env::var("RALLYCUT_TABLE").as_deref() == Ok("1"));
     #[cfg(any(feature = "coreml", feature = "ort"))]
     let job = if desktop {
         Some(std::env::var("RALLYCUT_JOB_ID")?)
@@ -89,9 +249,9 @@ fn main() -> Result<()> {
     };
     let streaming = mode == "stream" || portable || standalone;
     let geometry = (streaming && !standalone) || mode == "geometry";
-    let autonomous = mode == "autonomous" || geometry || standalone;
-    let inference =
-        (autonomous && !portable) || matches!(mode.as_str(), "serial" | "parallel" | "points");
+    let autonomous = mode == "autonomous" || geometry || standalone || table_only;
+    let inference = (autonomous && !portable && !table_only)
+        || matches!(mode.as_str(), "serial" | "parallel" | "points");
     ensure!(
         !inference || cfg!(any(feature = "coreml", feature = "ort")),
         "requires --features coreml or ort"
@@ -111,6 +271,32 @@ fn main() -> Result<()> {
     );
     ensure!(limit.is_finite() && limit > 0. && threads <= 64);
     ffmpeg::init()?;
+    // RALLYCUT_TABLE_BOUNDS="l,t,r,b" (normalized) is a user-marked table; it replaces the automatic seed.
+    let manual: Option<[f64; 4]> = match std::env::var("RALLYCUT_TABLE_BOUNDS") {
+        Ok(v) if !v.is_empty() => {
+            let b: Vec<f64> = v
+                .split(',')
+                .map(|x| x.trim().parse())
+                .collect::<Result<_, _>>()?;
+            ensure!(
+                b.len() == 4
+                    && b.iter().all(|x| (0.0..=1.0).contains(x))
+                    && b[0] < b[2]
+                    && b[1] < b[3],
+                "invalid RALLYCUT_TABLE_BOUNDS"
+            );
+            Some([b[0], b[1], b[2], b[3]])
+        }
+        _ => None,
+    };
+    let seed = match manual {
+        Some(b) if table => Some(b),
+        _ if table => seed_table(&path, limit)?,
+        _ => None,
+    };
+    if table_only {
+        println!("{}", json!({"seed": seed}));
+    }
     #[cfg(any(feature = "coreml", feature = "ort"))]
     let mut forward = if inference {
         Some(forward::Forward::new(
@@ -138,37 +324,24 @@ fn main() -> Result<()> {
         kind: codec::threading::Type::Frame,
         ..codec::threading::Config::count(threads)
     });
+    let hardware = hwdec::attach(&mut context);
     let mut decoder = context.decoder().video()?;
     let (w, h) = (decoder.width(), decoder.height());
     let (ow, oh) = match mode.as_str() {
         "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
-        | "points" | "autonomous" | "geometry" | "stream" | "portable" | "local" | "desktop" => {
-            (w, h)
-        }
+        | "points" | "autonomous" | "geometry" | "stream" | "portable" | "local" | "desktop"
+        | "table" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
         }
         _ => anyhow::bail!("unknown mode"),
     };
-    let mut pool = if workers > 0 {
-        Some(pool::Pool::new(workers, decoder.format(), w, h)?)
-    } else {
-        None
-    };
-    let mut scaler = if mode == "decode" || pool.is_some() {
-        None
-    } else {
-        Some(scaling::Context::get(
-            decoder.format(),
-            w,
-            h,
-            format::Pixel::BGR24,
-            ow,
-            oh,
-            scaling::flag::Flags::BICUBIC,
-        )?)
-    };
+    // Pool and scaler are created on the first frame: with VideoToolbox the system-memory
+    // format (NV12/P010) is only known after a frame has been downloaded.
+    let mut pool: Option<pool::Pool> = None;
+    let mut scaler: Option<scaling::Context> = None;
+    let mut hw_used = false;
     let mut output = Video::empty();
     let mut frame = Video::empty();
     let mut pts = vec![];
@@ -252,6 +425,7 @@ fn main() -> Result<()> {
         None
     };
     let mut due = 0.;
+    let mut surface = table.then(rallycut_core::surface::SurfaceMonitor::default);
     let mut consume = |output: &Video, seconds: f64, times: &[f64]| -> Result<()> {
         if let Some(m) = &mut monitor {
             let len = w as usize * h as usize * 3;
@@ -268,6 +442,19 @@ fn main() -> Result<()> {
                     start: t,
                     ..Geometry::default()
                 });
+            }
+            if let Some(s) = &mut surface {
+                let g = s.observe(t, cut, &output.data(0)[..len], w as usize, h as usize);
+                ensure!(g.shot == cuts.len(), "table calibration lost shot order");
+                if *g != *snapshot {
+                    snapshot = Arc::new(g.clone());
+                    if table_only {
+                        println!(
+                            "{}",
+                            json!({"frame":completed,"t":t,"shot":g.shot,"start":g.start,"bounds":g.bounds,"net":g.net,"method":g.method})
+                        );
+                    }
+                }
             }
             if geometry && (cut || t >= due) {
                 use std::io::Write;
@@ -357,6 +544,27 @@ fn main() -> Result<()> {
             }
             ensure!(pts.last().is_none_or(|prev| t > *prev), "non-monotonic PTS");
             pts.push(t);
+            if hardware && hwdec::is_hardware(&frame) {
+                hw_used = true;
+            }
+            if mode != "decode" || hardware {
+                hwdec::download(&mut frame)?;
+            }
+            if mode != "decode" && pool.is_none() && scaler.is_none() {
+                if workers > 0 {
+                    pool = Some(pool::Pool::new(workers, frame.format(), w, h)?);
+                } else {
+                    scaler = Some(scaling::Context::get(
+                        frame.format(),
+                        w,
+                        h,
+                        format::Pixel::BGR24,
+                        ow,
+                        oh,
+                        scaling::flag::Flags::BICUBIC,
+                    )?);
+                }
+            }
             if let Some(scaler) = &mut scaler {
                 let before = Instant::now();
                 scaler.run(&frame, &mut output)?;
@@ -423,16 +631,42 @@ fn main() -> Result<()> {
                 .unwrap_or_else(|_| "0".into())
                 .parse()?;
             let audio_count = impacts.len();
-            let mut result = stats.session.finish(
-                limit,
-                cuts.iter().map(|&i| pts[i]).collect(),
-                impacts,
-                gap,
-            )?;
+            let cut_times: Vec<f64> = cuts.iter().map(|&i| pts[i]).collect();
+            let mut result =
+                stats
+                    .session
+                    .finish(limit, cut_times.clone(), impacts.clone(), gap)?;
+            let mut table_used: Vec<f64> = vec![];
+            if table {
+                let (coverage, filtered) =
+                    table_filtered(&stats.log, seed, manual.is_some(), &result, |s| {
+                        s.finish(limit, cut_times, impacts, gap)
+                    })?;
+                let applied = filtered.is_some();
+                if applied {
+                    table_used = seed
+                        .map(Vec::from)
+                        .or_else(|| {
+                            stats
+                                .log
+                                .iter()
+                                .rev()
+                                .find(|f| f.3.len() == 4)
+                                .map(|f| f.3.clone())
+                        })
+                        .unwrap_or_default();
+                }
+                if let Some(r) = filtered {
+                    result = r;
+                }
+                result["table_filter"] = json!({"seed": seed, "manual": manual.is_some(), "coverage": coverage, "applied": applied});
+            }
             if let Some(id) = job {
                 let elapsed = start.elapsed().as_secs_f64();
-                let info = json!({"method":"blurball-pretrained-v1","weights_sha256":"3545206c7155194ea654899d33579c88c9fd8e82c632cbdbae3b0c0ec3f2985f","implementation":"rust-local-v1","device":"coreml","precision":"fp16","batch_size":4,"decoder":"rust-ffmpeg","hardware_decode":false,"decode_format":"rust-ffmpeg-bgr24","elapsed_seconds":elapsed,"decoded_frames":pts.len(),"sampled_frames":result["sampled_frames"],"track_count":result["tracks"].as_array().unwrap().len(),"detection_frames":result["detection_frames"],"camera_cuts":cuts.len(),"scene_changes":cuts.len(),"audio_impacts":audio_count,"table_mode":"off","table_bounds":[],"geometry_available":false,"rally_events":result["rally_events"],"warnings":["Rust 独立模式未启用桌面几何，不判断触网或出界。"]});
-                let response = json!({"protocol_version":1,"model":"blurball-pretrained-v1","summary":info,"rallies":result["rallies"].take(),"tracks":result["tracks"].take()});
+                let model = std::env::var("RALLYCUT_DESKTOP_MODEL")?;
+                let weights = std::env::var("RALLYCUT_DESKTOP_WEIGHTS")?;
+                let info = json!({"method":model,"weights_sha256":weights,"implementation":"rust-local-v1","device":"coreml","precision":"fp16","batch_size":4,"decoder":"rust-ffmpeg","hardware_decode":hw_used,"decode_format":"rust-ffmpeg-bgr24","elapsed_seconds":elapsed,"decoded_frames":pts.len(),"sampled_frames":result["sampled_frames"],"track_count":result["tracks"].as_array().unwrap().len(),"detection_frames":result["detection_frames"],"camera_cuts":cuts.len(),"scene_changes":cuts.len(),"audio_impacts":audio_count,"table_mode":if table_used.is_empty() {"off"} else {"optional"},"table_bounds":table_used,"geometry_available":false,"rally_events":result["rally_events"],"warnings":["Rust 独立模式未启用桌面几何，不判断触网或出界。"]});
+                let response = json!({"protocol_version":1,"model":model,"summary":info,"rallies":result["rallies"].take(),"tracks":result["tracks"].take()});
                 println!(
                     "{}",
                     json!({"job_id":id,"protocol_version":1,"type":"result","result":response})
@@ -465,7 +699,7 @@ fn main() -> Result<()> {
     println!(
         "{}",
         json!({"duplicates":batch.as_ref().map(|b|b.duplicates),"cuts":cuts,"vetoes":monitor.map(|m|m.vetoes),"points":points,"seconds":seconds,"forward_seconds":forward_seconds,"conversion":conversion,"pts":pts,"hashes":hashes,
-        "batches":batches,"batch_seconds":batch_seconds-normalize_seconds,"normalize_seconds":normalize_seconds,"workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
+        "batches":batches,"batch_seconds":batch_seconds-normalize_seconds,"normalize_seconds":normalize_seconds,"workers":workers,"chw_seconds":chw_seconds,"affine_seconds":affine_seconds,"hardware_decode":hw_used,"size":if resize {[affine::WIDTH as u32,affine::HEIGHT as u32]} else {[ow,oh]},"avcodec":codec::version()})
     );
     Ok(())
 }

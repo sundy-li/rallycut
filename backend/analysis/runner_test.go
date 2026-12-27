@@ -141,3 +141,11 @@ func TestRealPythonWorkerDeterministic(t *testing.T) {
 		t.Fatal("cancellation ignored")
 	}
 }
+
+func TestBGRWorkers(t *testing.T) {
+	for cpus, want := range map[int]int{1: 4, 8: 4, 10: 5, 18: 8, 64: 8} {
+		if got := bgrWorkers(cpus); got != want {
+			t.Fatalf("bgrWorkers(%d) = %d, want %d", cpus, got, want)
+		}
+	}
+}

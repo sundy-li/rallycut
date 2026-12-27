@@ -112,7 +112,9 @@ func (p *Provisioner) snapshotLocked() State {
 	p.state.RuntimeMode = "legacy"
 	// The installed runtime directory is what users actually run; a local build
 	// without a pinned bundle catalog should still describe it as installed.
-	if p.expandedRoot() != "" {
+	if analysis.Standalone() {
+		p.state.RuntimeMode = "native"
+	} else if p.expandedRoot() != "" {
 		p.state.RuntimeMode = "installed"
 	} else if p.bundleSpec() != nil {
 		p.state.RuntimeMode = "bundle"
