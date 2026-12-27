@@ -16,6 +16,7 @@ import (
 
 // Synthetic media only; no copyrighted footage or downloaded models required.
 func TestImportAnalyzeEditSaveExport(t *testing.T) {
+	t.Setenv("RALLYCUT_RUNTIME", "python")
 	for _, name := range []string{"ffmpeg", "ffprobe", "python3"} {
 		if _, err := exec.LookPath(media.Binary(name)); err != nil {
 			t.Skip(name + " unavailable")

@@ -34,11 +34,8 @@ func main() {
 	messages.ContactAdmin = "运行 RallyCut 需要 Microsoft WebView2，请联系系统管理员协助安装。"
 	messages.InvalidFixedWebview2 = "配置的 WebView2 目录不可用，请检查路径与版本。"
 	messages.WebView2ProcessCrash = "窗口运行环境意外退出，请重新启动 RallyCut。"
-	title, lockID := "RallyCut · 本地乒乓球剪辑", "rallycut-desktop-f4b2c1"
-	if analysis.RallyBallTrial {
-		title = "RallyCut · RallyBall " + analysis.TrialName
-		lockID += "-rallyball-" + analysis.TrialName
-	}
+	title := "RallyCut · RallyBall " + analysis.TrialName
+	lockID := "rallycut-desktop-f4b2c1-rallyball-" + analysis.TrialName
 	if err := wails.Run(&options.App{
 		Title: title, Width: 1440, Height: 940,
 		// 960x600 keeps the desktop usable on 1366x768 laptops (especially at

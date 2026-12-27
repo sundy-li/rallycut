@@ -234,7 +234,7 @@ func fromBrief(data []byte) (*project.Project, error) {
 		return nil, errors.New("brief 没有素材")
 	}
 	p := &project.Project{SchemaVersion: project.SchemaVersion, ID: "agent-brief", Name: b.ProjectName,
-		Rules: b.Rules, ExportSettings: b.ExportSettings, Model: "blurball-pretrained-v1"}
+		Rules: b.Rules, ExportSettings: b.ExportSettings, Model: project.DefaultModel}
 	for _, s := range b.Sources {
 		src := project.Source{ID: s.ID, Video: s.Video, PartialAnalysis: s.PartialAnalysis}
 		for _, r := range s.Rallies {

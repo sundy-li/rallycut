@@ -17,7 +17,7 @@ const props = {
   time: 2.08,
   aspect: 16 / 9,
   bounds: [0.1, 0.4, 0.9, 0.6],
-  method: "blurball-pretrained-v1",
+  method: "rallyball-s1617",
 };
 const render = (
   showTracks: boolean,
@@ -40,7 +40,7 @@ describe("independent video overlays", () => {
     const markup = render(true, false);
     expect(markup).toContain('data-testid="ball-tracks-overlay"');
     expect(markup).toContain("<circle");
-    expect(markup).toContain("PRETRAINED TRACKS");
+    expect(markup).toContain("RALLYBALL S1617");
     expect(markup).not.toContain('data-testid="table-overlay"');
     expect(markup).not.toContain("<rect");
   });
@@ -50,7 +50,7 @@ describe("independent video overlays", () => {
     expect(markup).toContain("<rect");
     expect(markup).not.toContain('data-testid="ball-tracks-overlay"');
     expect(markup).not.toContain("<circle");
-    expect(markup).not.toContain("PRETRAINED TRACKS");
+    expect(markup).not.toContain("RALLYBALL S1617");
   });
   it("can show both independently", () => {
     const markup = render(true, true);

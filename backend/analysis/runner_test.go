@@ -104,6 +104,7 @@ func TestParseSkipsOutOfRangeCandidates(t *testing.T) {
 }
 
 func TestRealPythonWorkerDeterministic(t *testing.T) {
+	t.Setenv("RALLYCUT_RUNTIME", "python")
 	python := Python("")
 	if !CheckPython(python) {
 		t.Skip("run just setup to install visual dependencies")

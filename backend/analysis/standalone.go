@@ -3,7 +3,6 @@ package analysis
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,8 +11,10 @@ import (
 	"rallycut/backend/childproc"
 )
 
-// Standalone is opt-in: this path explicitly disables image-derived geometry.
-func Standalone() bool { return RallyBallTrial || os.Getenv("RALLYCUT_RUNTIME") == "rust-local" }
+// Standalone reports the shipped analysis path: the local Rust engine with the
+// pinned RallyBall Core ML model. Python remains available only for explicit
+// legacy comparisons (RALLYCUT_RUNTIME=python).
+func Standalone() bool { return os.Getenv("RALLYCUT_RUNTIME") != "python" }
 
 func StandaloneFiles(dataDir string) (string, string, error) {
 	engine := nativeEngine(dataDir)
@@ -23,43 +24,20 @@ func StandaloneFiles(dataDir string) (string, string, error) {
 	if info, err := os.Stat(engine); err != nil || !info.Mode().IsRegular() {
 		return "", "", fmt.Errorf("Rust 引擎不可用")
 	}
-	if RallyBallTrial {
-		model := filepath.Join(dataDir, "models", Model+".mlpackage")
-		if !filepath.IsAbs(model) {
-			return "", "", fmt.Errorf("需要绝对模型路径")
+	model := filepath.Join(dataDir, "models", Model+".mlpackage")
+	if !filepath.IsAbs(model) {
+		return "", "", fmt.Errorf("需要绝对模型路径")
+	}
+	for name, digest := range map[string]string{
+		"Manifest.json":                            ManifestSHA256,
+		"Data/com.apple.CoreML/model.mlmodel":      SpecSHA256,
+		"Data/com.apple.CoreML/weights/weight.bin": WeightsSHA256,
+	} {
+		path := filepath.Join(model, name)
+		data, err := os.ReadFile(path)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
+			return "", "", fmt.Errorf("RallyBall %s 文件缺失或校验失败: %s", TrialName, path)
 		}
-		for name, digest := range map[string]string{
-			"Manifest.json":                            ManifestSHA256,
-			"Data/com.apple.CoreML/model.mlmodel":      SpecSHA256,
-			"Data/com.apple.CoreML/weights/weight.bin": WeightsSHA256,
-		} {
-			path := filepath.Join(model, name)
-			data, err := os.ReadFile(path)
-			if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
-				return "", "", fmt.Errorf("RallyBall %s 文件缺失或校验失败: %s", TrialName, path)
-			}
-		}
-		return engine, model, nil
-	}
-	model := os.Getenv("RALLYCUT_COREML_MODEL")
-	if model == "" {
-		model = filepath.Join(dataDir, "models", "derived", "BlurBall.mlpackage")
-	}
-	if info, err := os.Stat(model); err != nil || !info.IsDir() || !filepath.IsAbs(model) || filepath.Base(model) != "BlurBall.mlpackage" {
-		return "", "", fmt.Errorf("需要本机已转换的 BlurBall.mlpackage")
-	}
-	var meta struct {
-		Converter string `json:"converter"`
-		Package   string `json:"package"`
-		Weights   string `json:"weights_sha256"`
-		Parity    struct {
-			Max float64 `json:"max_abs_diff"`
-			Min float64 `json:"min_correlation"`
-		} `json:"parity"`
-	}
-	b, err := os.ReadFile(model + ".json")
-	if err != nil || len(b) > 1<<20 || json.Unmarshal(b, &meta) != nil || meta.Converter != "coreml-fp16-b14-v1" || meta.Package != "BlurBall.mlpackage" || meta.Weights != WeightsSHA256 || meta.Parity.Max > 0.01 || meta.Parity.Min < 0.999 {
-		return "", "", fmt.Errorf("本地 Core ML 模型缺少匹配的校验记录")
 	}
 	return engine, model, nil
 }

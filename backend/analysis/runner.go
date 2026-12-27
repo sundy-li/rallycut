@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"rallycut/backend/childproc"
 	"rallycut/backend/media"
 	"rallycut/backend/project"
@@ -72,17 +71,14 @@ type Stream struct {
 func CacheKey(fingerprint, backend string) string {
 	model := Model + ":" + WeightsSHA256
 	if Postprocess != "" {
-		model += ":" + Postprocess // trial-only engine post-processing changes results for the same weights
+		model += ":" + Postprocess // engine post-processing changes results for the same weights
 	}
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%s:%s:%s", ProtocolVersion, model, vision.Digest(), fingerprint, backend)))
 	return hex.EncodeToString(sum[:])
 }
 
-// BackendIdentity summarizes what vision/backends.py may pick up: runtime
-// overrides plus any local Core ML sidecar / ONNX artifact in the roots it
-// searches (data dir and working directory).
 func tableEnv(v project.Video) string {
-	if !RallyBallTrial || len(v.Table) != 4 {
+	if len(v.Table) != 4 {
 		return ""
 	}
 	return fmt.Sprintf("%.6f,%.6f,%.6f,%.6f", v.Table[0], v.Table[1], v.Table[2], v.Table[3])
@@ -96,38 +92,17 @@ func TableIdentity(v project.Video) string {
 	return ""
 }
 
+// BackendIdentity keys cached results by the native engine binary and the
+// runtime/environment overrides that alter its output.
 func BackendIdentity(dataDir string) string {
 	hash := sha256.New()
-	for _, key := range []string{"RALLYCUT_RUNTIME", "RALLYCUT_COREML_MODEL", "RALLYCUT_ONNX_MODEL", "RALLYCUT_INFERENCE_DEVICE", "RALLYCUT_BRIDGE_GAP", "RALLYCUT_TABLE_BOUNDS"} {
+	for _, key := range []string{"RALLYCUT_RUNTIME", "RALLYCUT_INFERENCE_DEVICE", "RALLYCUT_BRIDGE_GAP", "RALLYCUT_TABLE_BOUNDS"} {
 		fmt.Fprintf(hash, "%s=%s\n", key, os.Getenv(key))
-	}
-	if Standalone() {
-		if _, model, err := StandaloneFiles(dataDir); err == nil {
-			meta, _ := os.ReadFile(model + ".json")
-			fmt.Fprintf(hash, "direct-v1:%x\n", sha256.Sum256(meta))
-		} else {
-			fmt.Fprintln(hash, "invalid-native-model")
-		}
 	}
 	if engine := nativeEngine(dataDir); engine != "" {
 		fmt.Fprintf(hash, "rust-stream-v2:%q:%q\n", engine, os.Getenv("RALLYCUT_DECODER"))
 		if data, err := os.ReadFile(engine); err == nil {
 			fmt.Fprintf(hash, "binary:%x\n", sha256.Sum256(data))
-		}
-	}
-	roots := []string{dataDir}
-	if cwd, err := os.Getwd(); err == nil {
-		roots = append(roots, cwd)
-	}
-	for _, root := range roots {
-		for _, relative := range []string{"models/derived", "build/coreml", "build/onnx", "models"} {
-			dir := filepath.Join(root, relative)
-			if data, err := os.ReadFile(filepath.Join(dir, "BlurBall.mlpackage.json")); err == nil && len(data) < 1<<20 {
-				fmt.Fprintf(hash, "coreml:%s:%x\n", dir, sha256.Sum256(data))
-			}
-			if info, err := os.Stat(filepath.Join(dir, "BlurBall.onnx")); err == nil {
-				fmt.Fprintf(hash, "onnx:%s:%d:%d\n", dir, info.Size(), info.ModTime().UnixNano())
-			}
 		}
 	}
 	return hex.EncodeToString(hash.Sum(nil))[:16]
@@ -211,13 +186,11 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 		cmd = childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", fmt.Sprint(bgrWorkers(runtime.NumCPU())))
 		env = append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath,
 			"RALLYCUT_DESKTOP_MODEL="+Model, "RALLYCUT_DESKTOP_WEIGHTS="+WeightsSHA256)
-		if RallyBallTrial {
-			// Drop candidates at spots that keep firing (lamps, reflections); see engine/core/src/hotspots.rs.
-			// and keep candidates near the Rust-calibrated main table (engine/core/src/play_zone.rs).
-			env = append(env, "RALLYCUT_HOTSPOTS=1", "RALLYCUT_TABLE=1") // see Postprocess
-			if b := tableEnv(v); b != "" {
-				env = append(env, "RALLYCUT_TABLE_BOUNDS="+b) // last value wins over an inherited one
-			}
+		// Drop candidates at spots that keep firing (lamps, reflections); see engine/core/src/hotspots.rs.
+		// and keep candidates near the Rust-calibrated main table (engine/core/src/play_zone.rs).
+		env = append(env, "RALLYCUT_HOTSPOTS=1", "RALLYCUT_TABLE=1") // see Postprocess
+		if b := tableEnv(v); b != "" {
+			env = append(env, "RALLYCUT_TABLE_BOUNDS="+b) // last value wins over an inherited one
 		}
 		native = true
 	} else {

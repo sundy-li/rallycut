@@ -12,23 +12,25 @@ func TestCacheKeyIsStableAndSourceSpecific(t *testing.T) {
 	}
 }
 
-func TestBackendIdentityTracksCoreMLSidecar(t *testing.T) {
+func TestBackendIdentityTracksNativeEngineAndEnvironment(t *testing.T) {
 	dir := t.TempDir()
+	engine := filepath.Join(dir, "engine")
+	t.Setenv("RALLYCUT_NATIVE_ENGINE", engine)
+	t.Setenv("RALLYCUT_TABLE_BOUNDS", "")
 	before := BackendIdentity(dir)
-	derived := filepath.Join(dir, "models", "derived")
-	if err := os.MkdirAll(derived, 0700); err != nil {
+	if err := os.WriteFile(engine, []byte("one"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(derived, "BlurBall.mlpackage.json"), []byte(`{"converter":"a"}`), 0600); err != nil {
+	first := BackendIdentity(dir)
+	if err := os.WriteFile(engine, []byte("two"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	with := BackendIdentity(dir)
-	os.WriteFile(filepath.Join(derived, "BlurBall.mlpackage.json"), []byte(`{"converter":"b"}`), 0600)
-	if before == with || with == BackendIdentity(dir) {
-		t.Fatal("cache identity must change with the Core ML package")
+	if before == first || first == with {
+		t.Fatal("engine binary changes must isolate cache entries")
 	}
-	t.Setenv("RALLYCUT_RUNTIME", "torch")
+	t.Setenv("RALLYCUT_TABLE_BOUNDS", "0.1,0.2,0.3,0.4")
 	if BackendIdentity(dir) == with {
-		t.Fatal("runtime override must change the identity")
+		t.Fatal("table bounds must change the cache identity")
 	}
 }

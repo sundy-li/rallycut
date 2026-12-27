@@ -1,9 +1,15 @@
 package backend
 
-import "testing"
+import (
+	"testing"
+
+	"rallycut/backend/analysis"
+)
 
 func TestStandaloneDependencies(t *testing.T) {
-	t.Setenv("RALLYCUT_RUNTIME", "rust-local")
+	if !analysis.Standalone() {
+		t.Fatal("default build must use native analysis")
+	}
 	app := NewApp()
 	for _, state := range []State{app.GetState(), app.RefreshDependencies()} {
 		for _, key := range []string{"python3", "opencv_numpy", "blurball_weights_torch"} {

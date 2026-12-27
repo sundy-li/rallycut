@@ -10,6 +10,9 @@ import (
 
 const SchemaVersion = 1
 
+// DefaultModel is the bundled product detector (RallyBall S1617).
+const DefaultModel = "rallyball-s1617"
+
 type Video struct {
 	Path        string  `json:"path"`
 	Name        string  `json:"name"`

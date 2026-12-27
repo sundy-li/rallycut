@@ -71,10 +71,7 @@ func (a *App) Startup(ctx context.Context) {
 		a.initError = err.Error()
 		return
 	}
-	a.dataDir = filepath.Join(dir, "RallyCut")
-	if analysis.RallyBallTrial {
-		a.dataDir += "-RallyBall-" + analysis.TrialName
-	}
+	a.dataDir = filepath.Join(dir, "RallyCut-RallyBall-"+analysis.TrialName)
 	if override := os.Getenv("RALLYCUT_DATA_DIR"); override != "" {
 		a.dataDir = override
 	}
@@ -1137,7 +1134,7 @@ func (a *App) ImportModelWeights() (setupenv.State, error) {
 	if a.setup == nil {
 		return a.setupUnavailable(), nil
 	}
-	options := wruntime.OpenDialogOptions{Title: "选择 BlurBall 模型权重文件（blurball_best）"}
+	options := wruntime.OpenDialogOptions{Title: "选择模型权重文件"}
 	if home, err := os.UserHomeDir(); err == nil {
 		if info, err := os.Stat(filepath.Join(home, "Downloads")); err == nil && info.IsDir() {
 			options.DefaultDirectory = filepath.Join(home, "Downloads")
