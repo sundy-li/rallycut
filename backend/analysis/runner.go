@@ -266,7 +266,9 @@ func Validate(r *Result, duration float64) error {
 			return fmt.Errorf("无效分析 FPS")
 		}
 	}
-	if r.Summary.HardwareDecode && r.Summary.Decoder != "videotoolbox" {
+	// PyAV names its explicit VideoToolbox decoder directly. The Rust engine
+	// reports rust-ffmpeg in both modes and sets HardwareDecode on hardware frames.
+	if r.Summary.HardwareDecode && r.Summary.Decoder != "videotoolbox" && r.Summary.Decoder != "rust-ffmpeg" {
 		return fmt.Errorf("硬件解码来源不匹配")
 	}
 	if r.Model == Model && r.Summary.WeightsSHA256 != WeightsSHA256 {

@@ -110,7 +110,7 @@ def validate_result(result, duration, require_tracks=True):
     for key in ('processing_fps','analysis_fps'):
         if key in summary and (not finite(summary[key]) or summary[key]<0):
             raise ValueError('invalid processing FPS')
-    if summary.get('hardware_decode') and summary.get('decoder')!='videotoolbox':
+    if summary.get('hardware_decode') and summary.get('decoder') not in ('videotoolbox', 'rust-ffmpeg'):
         raise ValueError('hardware decoder provenance mismatch')
     from rally_state import validate_net_region
     validate_net_region(summary.get('net_region'))

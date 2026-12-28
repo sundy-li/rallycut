@@ -38,6 +38,43 @@ func TestParseResultMustBeTerminal(t *testing.T) {
 		t.Fatal("duplicate result accepted")
 	}
 }
+func TestParseResultDecoderProvenance(t *testing.T) {
+	for _, tt := range []struct {
+		name, decoder, format string
+		hardware, valid       bool
+	}{
+		{"native hardware", "rust-ffmpeg", "rust-ffmpeg-bgr24", true, true},
+		{"native software", "rust-ffmpeg", "rust-ffmpeg-bgr24", false, true},
+		{"PyAV hardware", "videotoolbox", "nv12", true, true},
+		{"OpenCV software", "opencv", "", false, true},
+		{"OpenCV claiming hardware", "opencv", "", true, false},
+		{"unknown hardware", "unknown", "", true, false},
+		{"missing hardware decoder", "", "", true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			summary := &project.AnalysisSummary{
+				Method: Model, WeightsSHA256: WeightsSHA256, DecodedFrames: 30,
+				Decoder: tt.decoder, DecodeFormat: tt.format, HardwareDecode: tt.hardware,
+			}
+			line := event(t, Event{ProtocolVersion: ProtocolVersion, JobID: "x", Type: "result",
+				Result: &Result{ProtocolVersion: ProtocolVersion, Model: Model, Summary: summary}})
+			got, err := Parse(strings.NewReader(line), "x", 10, func(float64, string) {})
+			if !tt.valid {
+				if err == nil || err.Error() != "硬件解码来源不匹配" {
+					t.Fatalf("expected hardware provenance error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Summary.Decoder != tt.decoder || got.Summary.HardwareDecode != tt.hardware || got.Summary.DecodeFormat != tt.format {
+				t.Fatalf("decoder metadata lost: %+v", got.Summary)
+			}
+		})
+	}
+}
+
 func TestParseStreamsCandidatesBeforeResult(t *testing.T) {
 	rally := project.Rally{ID: "visual-00001", Start: 1, End: 2, Confidence: .5, Score: 60, Selected: true}
 	candidates := event(t, Event{ProtocolVersion: 1, JobID: "x", Type: "candidates", Rallies: []project.Rally{rally}, ProcessedSeconds: 3.4})

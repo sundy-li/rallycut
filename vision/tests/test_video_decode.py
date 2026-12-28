@@ -10,6 +10,21 @@ from video_decode import decoded_frames,open_capture,VideoToolboxCapture
 
 
 class VideoDecodeTests(unittest.TestCase):
+    def test_result_hardware_provenance(self):
+        from headless import MODEL, WEIGHTS_SHA256, validate_result
+
+        summary = dict(method=MODEL, weights_sha256=WEIGHTS_SHA256,
+                       decoded_frames=30, sampled_frames=30, track_count=0,
+                       elapsed_seconds=1, hardware_decode=True)
+        result = dict(protocol_version=1, model=MODEL, summary=summary, rallies=[], tracks=[])
+        for decoder in ('rust-ffmpeg', 'videotoolbox'):
+            with self.subTest(decoder=decoder):
+                summary['decoder'] = decoder
+                self.assertIs(validate_result(result, 1), result)
+        summary['decoder'] = 'opencv'
+        with self.assertRaisesRegex(ValueError, 'hardware decoder provenance mismatch'):
+            validate_result(result, 1)
+
     def test_prefetch_preserves_pts_and_propagates_errors(self):
         for prefetch in (False, True):
             cap = Mock()
