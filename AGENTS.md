@@ -17,7 +17,7 @@
 - 空 `table_bounds=[]` 是合法结果与明确清除信号；UI 不得补用上次分析或上一镜头 ROI。非空矩形仍严格校验。
 - 相关逻辑变更须同步 Go / Python 校验、摘要、UI、skill 资源和测试；区分模型原始点、经过跟踪筛选的点与回合候选，不将数量变化说成准确率提升。
 
-`~/work/blurball` 是用户维护的算法参考仓库。只读检查最新提交和未提交修改，未经请求不修改它；适配代码不得让桌面包 / skill 运行时依赖这个本机路径。预处理、模型结构、精度或跟踪行为变化需做同片 A/B，不盲目整份替换。
+`~/work/rallyball` 是用户的模型训练仓库。只读检查，未经请求不修改它；桌面包 / skill 运行时不得依赖这个本机路径。预处理、模型结构、精度或跟踪行为变化需做同片 A/B，不盲目整份替换。
 
 ## 项目地图
 
@@ -85,7 +85,8 @@ UI 回归入口是 `tests/ui/test_workbench.py`，需 Playwright / Chrome 和其
 - Core ML 默认在子进程推理（`coreml_process.py`，共享内存传 uint8 窗口，归一化与进程内共用 `pretrained.normalize_input`），避免与解码线程争 GIL；热图与进程内逐位相同。不要把模型调用移回解码所在进程。Rust 重写已评估、未采用（瓶颈在 FFmpeg / Core ML 等原生库），理由见 `docs/throughput.md`。
 - VideoToolbox **解码**为显式实验路径：PyAV 与 OpenCV 颜色转换不完全一致，可能改变候选；不能默默切换。必须核验硬解确实启用，不能静默软件回退后仍标“硬解”。
 - 权重按固定大小 / SHA-256 校验，`weights_only=True`、严格 `state_dict` 加载。缺模型 / 依赖或推理失败必须报错，不退回 mock 或假定时间窗口。
-- 网络代码与 notices 保留来源；权重独立再分发许可未明确，不得打进应用 / skill / Git，不能把公开下载等同于可商业分发。唯一例外是维护者批准的下载镜像：GitHub Release `model-blurball-v1`（非应用版本，原样 `blurball_best`），经清单 `weights_mirrors` 里的国内 GitHub 加速节点和直链下载，官方 Nextcloud 兜底；任何来源都按固定大小 / SHA-256 校验。作者反对时删除该 Release 与对应清单项。不得扩大为编进二进制或安装包。下载源与重试见 `docs/first-run-setup.md`；加速节点会失效，用 `RALLYCUT_MODEL_SOURCES_E2E=1 go test ./backend/setup -run TestRealWeightSources -v` 逐个探测。
+- 所有端（桌面、Python 流程、skill、安卓）只用自训的 RallyBall S1617，不再引入 BlurBall。网络在 `vision/rallyball_net.py`，权重 `rallyball-s1617.pth`；桌面用 Core ML 导出，安卓用 `scripts/export_rallyball_onnx.py` 导出的 ONNX（清单 `models/rallyball-onnx.json`，用户已确认可内置在 APK 中分享）。换模型要同步 `models/manifest.json`、`vision/pretrained.py`、`download_model.py`、`backend/analysis/model.go` 和安卓清单。
+- 权重不进 Git 和 skill 包，用户已确认放在 GitHub Release `model-rallyball-s1617`（非应用版本），经清单 `weights_mirrors` 里的国内 GitHub 加速节点和直链下载，任何来源都按固定大小 / SHA-256 校验。训练数据含 OpenTTGames（非商用），商用前复核，见 `docs/licenses.md`。下载源与重试见 `docs/first-run-setup.md`；加速节点会失效，用 `RALLYCUT_MODEL_SOURCES_E2E=1 go test ./backend/setup -run TestRealWeightSources -v` 逐个探测。
 - 素材 FPS、GPU 前向 FPS、画面流水线 FPS、含准备的任务均速分别记录；并行阶段耗时不能相加当总耗时。
 
 ## 分段、编辑与导出

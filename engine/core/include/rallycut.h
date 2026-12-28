@@ -26,7 +26,7 @@ int32_t rc_session_push(RcSession *session, double pts, const double *points, si
 typedef int32_t (*RcPredict)(void *, float *, int32_t, float *);
 #ifdef RC_WITH_ORT
 // Host-verified absolute paths, UTF-8. CPU provider, one window per call.
-// Pinned BlurBall ONNX: 0 OK, -1 invalid file, -2 forward failed. NULL library skips forward.
+// Pinned RallyBall ONNX: 0 OK, -1 invalid file, -2 forward failed. NULL library skips forward.
 int32_t rc_ort_verify(const char *runtime_library, const char *model);
 void *rc_ort_open(const char *runtime_library, const char *model);
 // 0: CPU, 1: experimental Android NNAPI (API 29+, no CPU fallback).
@@ -36,9 +36,9 @@ void rc_ort_close(void *);
 #endif
 int32_t rc_session_bgra(RcSession *, double pts, uint32_t width, uint32_t height,
                         const uint8_t *, size_t bytes, size_t stride, void *, RcPredict);
-// Borrowed Y,U,V planes in order. Crop origin in luma pixels. Limited range, hd=1 BT.709 or 0 BT.601.
+// Borrowed Y,U,V planes in order. Crop origin in luma pixels. color: 0 BT.601, 1 BT.709, 2 BT.2020; +4 for full range.
 typedef struct { const uint8_t *data; size_t length, row_stride, pixel_stride; } RcPlane;
-typedef struct { RcPlane planes[3]; uint32_t left, top, hd; } RcYuv;
+typedef struct { RcPlane planes[3]; uint32_t left, top, color; } RcYuv;
 int32_t rc_session_yuv420(RcSession *, double pts, uint32_t width, uint32_t height,
                           const RcYuv *, void *, RcPredict);
 // Optional timestamped PCM16LE, interleaved. Pass video_origin (seconds) at finish.

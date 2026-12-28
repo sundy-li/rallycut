@@ -33,6 +33,8 @@ pub struct Pipeline {
     pub collector: Option<(*mut c_void, Collect)>,
     last: Option<f64>,
     pub cuts: Vec<f64>,
+    /// With RALLYCUT_TABLE=1: scored frames for play_zone::table_filtered.
+    pub log: Option<Vec<crate::play_zone::Scored>>,
 }
 impl Pipeline {
     pub fn matches(&self, w: u32, h: u32) -> bool {
@@ -60,6 +62,7 @@ impl Pipeline {
             collector: None,
             last: None,
             cuts: vec![],
+            log: (std::env::var("RALLYCUT_TABLE").as_deref() == Ok("1")).then(Vec::new),
         })
     }
     pub fn push(
@@ -175,7 +178,17 @@ impl Pipeline {
                 .zip(self.heat.chunks_exact(WIDTH * HEIGHT))
             {
                 let raw = self.peaks.run(map, self.width as f64, self.height as f64);
-                session.observe(pts, &shot, &raw)?;
+                if let Some(log) = &mut self.log {
+                    let plain = Geometry {
+                        shot: shot.shot,
+                        start: shot.start,
+                        ..Default::default()
+                    };
+                    session.observe(pts, &plain, &raw)?;
+                    log.push((pts, shot.shot, shot.start, shot.bounds, raw));
+                } else {
+                    session.observe(pts, &shot, &raw)?;
+                }
             }
         }
         Ok(())

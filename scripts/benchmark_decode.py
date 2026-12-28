@@ -25,7 +25,7 @@ def run_mode(args):
     from av.codec.hwaccel import HWAccel
     import neural_analysis
     from table_locator import calibrate
-    from pretrained import BlurBallDetector
+    from pretrained import RallyBallDetector
     native_capture=cv2.VideoCapture
     decoder_state=[]
     class AVCapture:
@@ -73,7 +73,7 @@ def run_mode(args):
     np.savez_compressed(args.output/(stem+'.pixels.npz'),frames=np.stack(images),pts=np.array(times))
     duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(args.video)],text=True))
     calibration=calibrate(str(args.video),duration,lambda *_:None)
-    warm=BlurBallDetector(device='mps');one=warm.prepare_frame(images[0])
+    warm=RallyBallDetector(device='mps');one=warm.prepare_frame(images[0])
     for _ in range(2):warm.predict([[one]*3]*4)
     torch.mps.synchronize();del warm
     predictions=[]

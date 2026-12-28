@@ -140,7 +140,7 @@ class PortableSkillTests(unittest.TestCase):
         with zipfile.ZipFile(self.archive) as archive:
             names=archive.namelist()
             self.assertTrue(any(n.endswith('assets/runtime/headless.py') for n in names))
-            self.assertTrue(any(n.endswith('vendor/blurball/HRNET-LICENSE') for n in names))
+            self.assertTrue(any(n.endswith('assets/runtime/rallyball_net.py') for n in names))
             self.assertFalse(any(Path(n).suffix in ('.pth','.pt','.mp4','.onnx','.pyc') for n in names))
             # Source-only sanity bound outside the CLI binaries: weights / media are MB-scale.
             tools=[item for item in archive.infolist() if '/assets/bin/' in item.filename]

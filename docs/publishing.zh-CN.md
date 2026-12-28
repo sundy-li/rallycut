@@ -5,7 +5,7 @@
 ## 当前交付
 
 - GitHub：`sundy-li/rallycut`，**public**；源码、文档和 Release 安装包可匿名浏览／下载，无需邀请。
-- 当前统一版本：`v0.1.0-alpha.5`，预发布；同一个 Release 提供 macOS 通用包、Windows 完整安装器／免安装包及 agent skill。新版验收后清理旧应用版本，保留下载依赖的模型镜像 `model-blurball-v1`。以标签成功构建的实际 Assets 为准。
+- 当前统一版本：`v0.1.0-alpha.5`，预发布；同一个 Release 提供 macOS 通用包、Windows 完整安装器／免安装包及 agent skill。新版验收后清理旧应用版本，保留下载依赖的模型镜像 `model-rallyball-s1617`。以标签成功构建的实际 Assets 为准。
 - 免费网站：**https://rallycut-app.pages.dev/**，中文指南 **/guide/**，英文首页 **/en/**、英文指南 **/en/guide/**。
 - Cloudflare Pages 项目名是 `rallycut-app`，部署使用 `--project-name rallycut-app`。`rallycut.pages.dev` 已被其他账户占用（2026-11 检查时是一个排球站点），无法申请。
 - 旧项目 `rallycut`（`rallycut-byc.pages.dev`）保留旧部署，不再更新；已经发出的旧链接仍可打开，但内容停在旧版。需要时可另行给旧项目部署跳转页。

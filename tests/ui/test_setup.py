@@ -21,7 +21,7 @@ BRIDGE = r"""
   StartSetup:async()=>{window.__setupCalls.push('start');window.__setSetup({state:'running',step:'python',progress:.02,error:'',indeterminate:false});const early=structuredClone(setup);return new Promise(resolve=>{window.__resolveStart=()=>resolve(early);});},
   RefreshDependencies:async()=>{window.__setupCalls.push('check');window.__setSetup({state:'checking',step:'check',progress:0,indeterminate:true});return getState();},
   OpenProject:async()=>{window.__setupCalls.push('open');throw new Error('must not open');},
-  ImportModelWeights:async()=>{window.__setupCalls.push('import');if(window.__importFail){window.__importFail=false;throw '所选文件 SHA-256 不匹配（期望 3545206c7155…），未安装';}window.__setSetup({state:'ready',step:'ready',progress:1,indeterminate:false,python:'managed-python'});return structuredClone(setup);},
+  ImportModelWeights:async()=>{window.__setupCalls.push('import');if(window.__importFail){window.__importFail=false;throw '所选文件 SHA-256 不匹配（期望 7cd49a9fa2b7…），未安装';}window.__setSetup({state:'ready',step:'ready',progress:1,indeterminate:false,python:'managed-python'});return structuredClone(setup);},
  }}};
 })();
 """
@@ -95,7 +95,7 @@ def main():
         page.evaluate("window.__setSetup({state:'failed',step:'model',error:'下载模型权重失败：下载中断，已保留进度，可重试：EOF'})")
         importButton=page.get_by_role('button',name='从本地文件导入模型')
         expect(importButton).to_be_enabled()
-        expect(page.locator('.setup-model-import')).to_contain_text('blurball_best')
+        expect(page.locator('.setup-model-import')).to_contain_text('rallyball-s1617.pth')
         page.evaluate('window.__importFail=true')
         importButton.click()
         expect(page.locator('.setup-model-import [role=alert]')).to_contain_text('SHA-256 不匹配')

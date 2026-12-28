@@ -111,76 +111,6 @@ fn seed_table(path: &str, limit: f64) -> Result<Option<[f64; 4]>> {
     Ok(rallycut_core::play_zone::seed(&samples))
 }
 
-/// Rebuild the analysis with candidates outside the main-table play zone removed, if the table
-/// (per-shot calibration, else the 8-minute seed) contains the long strokes of the unfiltered run.
-/// Returns the coverage and, when accepted, the filtered result.
-#[cfg(any(feature = "coreml", feature = "ort"))]
-fn table_filtered(
-    log: &[(f64, usize, f64, Vec<f64>, Vec<[f64; 3]>)],
-    seed: Option<[f64; 4]>,
-    manual: bool,
-    unfiltered: &serde_json::Value,
-    finish: impl FnOnce(rallycut_core::session::Session) -> Result<serde_json::Value>,
-) -> Result<(Option<f64>, Option<serde_json::Value>)> {
-    use rallycut_core::{
-        play_zone,
-        session::{Geometry, Session},
-    };
-    let seed = seed.map(Vec::from);
-    let table = |i: usize| -> Option<&[f64]> {
-        // A user-marked table wins over per-shot calibration.
-        let b = &log[i].3;
-        if b.len() == 4 && !manual {
-            Some(b)
-        } else {
-            seed.as_deref()
-        }
-    };
-    let at = |t: f64| {
-        table(
-            log.partition_point(|f| f.0 < t - 1e-6)
-                .min(log.len().saturating_sub(1)),
-        )
-    };
-    let tracks: Vec<Vec<[f64; 3]>> = unfiltered["tracks"]
-        .as_array()
-        .context("tracks")?
-        .iter()
-        .map(|tr| {
-            tr["points"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|p| {
-                    [
-                        p["t"].as_f64().unwrap_or(0.),
-                        p["x"].as_f64().unwrap_or(0.),
-                        p["y"].as_f64().unwrap_or(0.),
-                    ]
-                })
-                .collect()
-        })
-        .collect();
-    let coverage = play_zone::coverage(at, &tracks);
-    if !coverage.is_some_and(|c| c >= play_zone::MIN_COVERAGE) {
-        return Ok((coverage, None));
-    }
-    let mut session = Session::default();
-    for (i, (t, shot, start, _, raw)) in log.iter().enumerate() {
-        let g = Geometry {
-            shot: *shot,
-            start: *start,
-            ..Default::default()
-        };
-        let kept = match table(i) {
-            Some(b) => play_zone::filter(b, raw),
-            None => raw.clone(),
-        };
-        session.observe(*t, &g, &kept)?;
-    }
-    Ok((coverage, Some(finish(session)?)))
-}
-
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().context("expected video path")?;
@@ -638,10 +568,13 @@ fn main() -> Result<()> {
                     .finish(limit, cut_times.clone(), impacts.clone(), gap)?;
             let mut table_used: Vec<f64> = vec![];
             if table {
-                let (coverage, filtered) =
-                    table_filtered(&stats.log, seed, manual.is_some(), &result, |s| {
-                        s.finish(limit, cut_times, impacts, gap)
-                    })?;
+                let (coverage, filtered) = rallycut_core::play_zone::table_filtered(
+                    &stats.log,
+                    seed,
+                    manual.is_some(),
+                    &result,
+                    |s| s.finish(limit, cut_times, impacts, gap),
+                )?;
                 let applied = filtered.is_some();
                 if applied {
                     table_used = seed

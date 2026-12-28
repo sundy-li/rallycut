@@ -1,13 +1,13 @@
 # 算法协议 v1
 
-UTF-8 JSON Lines；stdin 一条请求，stdout 只允许协议事件，stderr 用于诊断。默认生产检测器是 `blurball-pretrained-v1`；`classical-av-v1` 仅用于显式对照，不再支持 `mock-v1`，也不允许自动模型降级。
+UTF-8 JSON Lines；stdin 一条请求，stdout 只允许协议事件，stderr 用于诊断。默认生产检测器是 `rallyball-s1617`；`classical-av-v1` 仅用于显式对照，不再支持 `mock-v1`，也不允许自动模型降级。
 
 ```json
-{"protocol_version":1,"type":"analyze","job_id":"unique-id","video_path":"/absolute/match.mp4","audio_path":"/temporary/mono-16k.wav","duration":60.5,"config":{"detector":"blurball-pretrained-v1"}}
+{"protocol_version":1,"type":"analyze","job_id":"unique-id","video_path":"/absolute/match.mp4","audio_path":"/temporary/mono-16k.wav","duration":60.5,"config":{"detector":"rallyball-s1617"}}
 ```
 
-- 默认模型要求固定 SHA-256 的 BlurBall 官方权重和 PyTorch；缺失时 `error`，不在运行时下载。支持 MPS / CPU，3 帧连续输入，不通过复制补帧。
-- 下方 `classical-av-v1` 结果例子仍可用于显式旧基线；默认 BlurBall 结果将 `model` / `summary.method` 改为 `blurball-pretrained-v1`，并增加 `summary.weights_sha256`（固定官方权重摘要）、`device`、`detection_frames`、`duplicate_frames`。Go 校验权重和请求的检测器一致。
+- 默认模型要求固定 SHA-256 的 RallyBall S1617 权重和 PyTorch；缺失时 `error`，不在运行时下载。支持 MPS / CPU，3 帧连续输入，不通过复制补帧。
+- 下方 `classical-av-v1` 结果例子仍可用于显式旧基线；默认模型结果将 `model` / `summary.method` 改为 `rallyball-s1617`，并增加 `summary.weights_sha256`（固定权重摘要）、`device`、`detection_frames`、`duplicate_frames`。Go 校验权重和请求的检测器一致。
 - `duration` 来自 FFprobe；视频时间取实际解码器 PTS（默认 OpenCV，实验 VideoToolbox 使用 PyAV 的 PTS/time_base），不按固定帧率推算。
 - `audio_path` 可省略；有音轨时 Go 提取临时单声道 16kHz PCM WAV，任务结束 / 取消后清理。Python worker 不再启动子进程，取消时不会遗留 FFmpeg 子孙进程。
 - `progress` 可选 `performance`（`stage` 为 `inference` / `finalizing`、`processed_frames`、`elapsed_seconds`、`recent_fps`、`average_fps`）。它计算实际完成分析帧的墙钟吞吐，不是素材 FPS。缺字段的旧协议仍兼容；Go 校验后随现有 progress 更新，不额外增加事件/fsync。Go `Job.elapsed_seconds` 另计含准备的后台任务墙钟。

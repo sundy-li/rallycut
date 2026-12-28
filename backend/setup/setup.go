@@ -194,7 +194,7 @@ func (p *Provisioner) inspectRuntime(ctx context.Context) (string, []CheckItem) 
 				checks[3].Detail = coreMLMissingDetail
 			}
 		} else {
-			checks[3].Detail = "仅缺少模型文件，约 6 MB；下载并校验后继续"
+			checks[3].Detail = "仅缺少模型文件，约 1 MB；下载并校验后继续"
 		}
 	} else {
 		checks[3].Detail = weightErr.Error()
@@ -561,7 +561,7 @@ type weightsManifest struct {
 
 type weightsSpec struct {
 	ID string
-	// URL is the official source; Mirrors must serve byte-identical files
+	// URL is the project Release asset; Mirrors must serve byte-identical files
 	// and are tried first.
 	URL     string
 	Mirrors []string
@@ -575,7 +575,7 @@ type weightsSpec struct {
 const modelMirrorsEnv = "RALLYCUT_MODEL_MIRRORS"
 
 // sources returns the download order: user mirrors, manifest mirrors, then
-// the official URL as the last resort.
+// the direct Release URL as the last resort.
 func (s weightsSpec) sources() ([]string, error) {
 	var ordered []string
 	seen := map[string]bool{}
@@ -626,7 +626,7 @@ func defaultWeights() (weightsSpec, error) {
 
 func (p *Provisioner) weightsPath() string {
 	// pretrained.locate_weights looks for this exact filename under models/weights.
-	return filepath.Join(p.options.DataDir, "models", "weights", "blurball_best.pth")
+	return filepath.Join(p.options.DataDir, "models", "weights", "rallyball-s1617.pth")
 }
 
 func (p *Provisioner) ensureWeights(ctx context.Context) error {

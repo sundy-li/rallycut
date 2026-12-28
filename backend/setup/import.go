@@ -47,7 +47,7 @@ func importWeightsFile(src, dest string, spec weightsSpec) error {
 		return errors.New("所选路径不是普通文件")
 	}
 	if info.Size() != spec.Bytes {
-		return fmt.Errorf("所选文件不是 BlurBall 官方权重：大小 %d 字节，应为 %d 字节", info.Size(), spec.Bytes)
+		return fmt.Errorf("所选文件不是 RallyBall S1617 权重：大小 %d 字节，应为 %d 字节", info.Size(), spec.Bytes)
 	}
 	if existing, err := os.Stat(dest); err == nil && os.SameFile(info, existing) {
 		if digest, hashErr := fileSHA256(dest); hashErr == nil && strings.EqualFold(digest, spec.SHA256) {

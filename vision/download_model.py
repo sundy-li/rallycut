@@ -11,32 +11,20 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pretrained import WEIGHTS_URL, WEIGHTS_SHA256
+from pretrained import WEIGHTS_BYTES, WEIGHTS_FILE, WEIGHTS_SHA256, WEIGHTS_URL
 
-WEIGHTS_BYTES = 6156034
 # Keep in sync with models/manifest.json weights_mirrors (checked by tests).
-# Every mirror must serve the byte-identical pinned file; WEIGHTS_SHA256
-# decides, never the source. Kept here instead of pretrained.py, whose source
-# feeds the detection-cache digest. Tried in order before the official URL.
-_GITHUB = 'https://github.com/sundy-li/rallycut/releases/download/model-blurball-v1/blurball_best'
-WEIGHTS_MIRRORS = (
-    # Maintainer-approved byte-identical copy in a GitHub Release (not an app
-    # release), via mainland-China download accelerators and directly.
-    'https://edgeone.gh-proxy.com/' + _GITHUB,
-    'https://ghfast.top/' + _GITHUB,
-    _GITHUB,
-    'https://hk.gh-proxy.com/' + _GITHUB,
-    'https://gh-proxy.org/' + _GITHUB,
-    'https://ghfile.geekertao.top/' + _GITHUB,
-    # Official Nextcloud share-download endpoint (same host as WEIGHTS_URL).
-    'https://cloud.cs.uni-tuebingen.de/index.php/s/6Z8TpM3sXRKHzGC/download?path=%2F&files=blurball_best',
-)
+# Mainland-China accelerators for the same GitHub Release asset, tried before
+# the direct URL. WEIGHTS_SHA256 decides, never the source.
+WEIGHTS_MIRRORS = tuple(host + WEIGHTS_URL for host in (
+    'https://edgeone.gh-proxy.com/', 'https://ghfast.top/', 'https://hk.gh-proxy.com/',
+    'https://gh-proxy.org/', 'https://ghfile.geekertao.top/'))
 MIRRORS_ENV = 'RALLYCUT_MODEL_MIRRORS'
 ROUNDS = 4
 
 
 def sources():
-    """User mirrors first, then manifest mirrors, then the official URL."""
+    """User mirrors first, then manifest mirrors, then the direct Release URL."""
     ordered = []
     for raw in [*re.split(r'[\s,;]+', os.environ.get(MIRRORS_ENV, '')), *WEIGHTS_MIRRORS, WEIGHTS_URL]:
         if not raw or raw in ordered:
@@ -101,8 +89,8 @@ def download_any(urls, target, rounds=ROUNDS, sleep=time.sleep):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Download official BlurBall weights for local evaluation. Separate weight redistribution terms are unconfirmed.')
-    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1]/'models/weights/blurball_best.pth')
+    parser = argparse.ArgumentParser(description='Download the pinned RallyBall S1617 weights.')
+    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1]/'models/weights'/WEIGHTS_FILE)
     args = parser.parse_args()
     output = args.output.expanduser().resolve()
     if output.exists():
@@ -125,7 +113,6 @@ def main():
         # Hard link provides no-clobber publication on the same local volume.
         os.link(name,output)
         print(f'Installed {output} ({WEIGHTS_BYTES} bytes); SHA-256 {WEIGHTS_SHA256}')
-        print('Local evaluation only: do not assume MIT code license grants separate weight redistribution rights.')
     finally:
         if name is not None:
             name.unlink(missing_ok=True)

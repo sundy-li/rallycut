@@ -21,7 +21,7 @@ public final class LocalVideo implements AutoCloseable {
     }
     public enum Backend { CPU, NNAPI_STRICT }
     private static native long open(byte[] runtime, byte[] model, int backend);
-    private static native int frame(long handle, double pts, int w, int h, int left, int top, boolean hd,
+    private static native int frame(long handle, double pts, int w, int h, int left, int top, int color,
             ByteBuffer y, int ys, int yp, ByteBuffer u, int us, int up, ByteBuffer v, int vs, int vp);
     private static native int pcm(long handle, double pts, int rate, int channels, ByteBuffer data);
     private static native byte[] result(long handle, int operation, byte[] request);
@@ -44,17 +44,36 @@ public final class LocalVideo implements AutoCloseable {
         boolean nnapi = backend == Backend.NNAPI_STRICT;
         if (nnapi && android.os.Build.VERSION.SDK_INT < 29) throw new IOException("NNAPI strict requires Android 10+");
         handle = open(runtime.getBytes(StandardCharsets.UTF_8), model.getBytes(StandardCharsets.UTF_8),nnapi ? 1 : 0);
-        if (handle == 0) throw new IOException(nnapi ? "NNAPI 不支持完整模型，请改用 CPU" : "Cannot open local ORT/BlurBall model");
+        if (handle == 0) throw new IOException(nnapi ? "NNAPI 不支持完整模型，请改用 CPU" : "Cannot open local ORT/RallyBall model");
     }
-    private void push(Image image, double seconds, boolean hd) throws IOException {
-        if (image == null || image.getFormat() != ImageFormat.YUV_420_888) throw new IOException("Expected YUV420");
+    /** 0 BT.601, 1 BT.709, 2 BT.2020; +4 full range. Missing or vendor tags follow the usual size rule. */
+    private static int color(MediaFormat format, int height) {
+        int standard=format.containsKey(MediaFormat.KEY_COLOR_STANDARD)?format.getInteger(MediaFormat.KEY_COLOR_STANDARD):0;
+        int matrix;
+        switch(standard){
+            case MediaFormat.COLOR_STANDARD_BT601_NTSC: case MediaFormat.COLOR_STANDARD_BT601_PAL: matrix=0;break;
+            case MediaFormat.COLOR_STANDARD_BT709: matrix=1;break;
+            case MediaFormat.COLOR_STANDARD_BT2020: matrix=2;break;
+            default: matrix=height>=720?1:0;
+        }
+        boolean full=format.containsKey(MediaFormat.KEY_COLOR_RANGE)&&format.getInteger(MediaFormat.KEY_COLOR_RANGE)==MediaFormat.COLOR_RANGE_FULL;
+        return full?matrix+4:matrix;
+    }
+    private static ByteBuffer samples(Image.Plane plane, boolean wide) {
+        ByteBuffer data=plane.getBuffer().slice();
+        if(wide)data.position(1); // P010 is little endian with the 10 bits on top: the second byte is the 8-bit value.
+        return data.slice();
+    }
+    private void push(Image image, double seconds, MediaFormat format) throws IOException {
+        boolean wide=image!=null && image.getFormat()==ImageFormat.YCBCR_P010;
+        if (image == null || !wide && image.getFormat() != ImageFormat.YUV_420_888) throw new IOException("不支持的解码画面格式"+(image==null?"":" "+image.getFormat()));
         Rect crop=image.getCropRect(); int w=crop.width(), h=crop.height();
-        if (w<=0 || h<=0 || w>8192 || h>8192 || w%128!=0 || h%72!=0) throw new IOException("Unsupported frame size");
+        if (w<=0 || h<=0 || w>8192 || h>8192 || w%128!=0 || h%72!=0) throw new IOException("不支持的画面尺寸 "+w+"×"+h+"，请使用横屏 720p、1080p 或 4K");
         Image.Plane[] planes=image.getPlanes();
-        ByteBuffer y=planes[0].getBuffer().slice(), u=planes[1].getBuffer().slice(), v=planes[2].getBuffer().slice();
+        ByteBuffer y=samples(planes[0],wide), u=samples(planes[1],wide), v=samples(planes[2],wide);
         int ys=planes[0].getRowStride(), us=planes[1].getRowStride(), vs=planes[2].getRowStride();
         int yp=planes[0].getPixelStride(), up=planes[1].getPixelStride(), vp=planes[2].getPixelStride();
-        if (frame(handle,seconds,w,h,crop.left,crop.top,hd,y,ys,yp,u,us,up,v,vs,vp)<0) throw new IOException("Frame or model failure");
+        if (frame(handle,seconds,w,h,crop.left,crop.top,color(format,h),y,ys,yp,u,us,up,v,vs,vp)<0) throw new IOException("Frame or model failure");
     }
     public synchronized byte[] analyze(FileDescriptor source, Progress progress) throws IOException, InterruptedException {
         return analyze(source,null,progress);
@@ -110,7 +129,6 @@ public final class LocalVideo implements AutoCloseable {
         checkCancelled();
         long nextProgress = 0;
         MediaExtractor demux=new MediaExtractor(); MediaCodec codec=null;
-        boolean started=false;
         try {
             demux.setDataSource(source);
             MediaFormat format=null;
@@ -120,11 +138,11 @@ public final class LocalVideo implements AutoCloseable {
             }
             if(audio && format==null)return null;
             if(!audio && (format==null || !format.containsKey(MediaFormat.KEY_DURATION))) throw new IOException("Missing video duration");
-            if(format.containsKey(MediaFormat.KEY_ROTATION) && format.getInteger(MediaFormat.KEY_ROTATION)!=0) throw new IOException("Rotation unsupported");
+            if(format.containsKey(MediaFormat.KEY_ROTATION) && format.getInteger(MediaFormat.KEY_ROTATION)!=0) throw new IOException("暂不支持带旋转的视频（"+format.getInteger(MediaFormat.KEY_ROTATION)+"°），请使用横屏拍摄的视频");
             long duration=audio ? 0 : format.getLong(MediaFormat.KEY_DURATION);
             if(!audio)format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
             codec=MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
-            codec.configure(format,null,null,0);codec.start();started=true;
+            codec.configure(format,null,null,0);codec.start();
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
             boolean eos=false;long origin=Long.MIN_VALUE,last=0;int idle=0;
             while(true){
@@ -154,10 +172,7 @@ public final class LocalVideo implements AutoCloseable {
                         if(origin==Long.MIN_VALUE)origin=info.presentationTimeUs;
                         last=info.presentationTimeUs-origin;
                         MediaFormat fmt=codec.getOutputFormat(out);
-                        if(fmt.containsKey(MediaFormat.KEY_COLOR_RANGE)&&fmt.getInteger(MediaFormat.KEY_COLOR_RANGE)!=MediaFormat.COLOR_RANGE_LIMITED)throw new IOException("Expected limited range");
-                        int color=fmt.containsKey(MediaFormat.KEY_COLOR_STANDARD)?fmt.getInteger(MediaFormat.KEY_COLOR_STANDARD):MediaFormat.COLOR_STANDARD_BT709;
-                        if(color!=MediaFormat.COLOR_STANDARD_BT709 && color!=MediaFormat.COLOR_STANDARD_BT601_NTSC && color!=MediaFormat.COLOR_STANDARD_BT601_PAL)throw new IOException("Unsupported color standard");
-                        try(Image image=codec.getOutputImage(out)){push(image,last/1e6,color==MediaFormat.COLOR_STANDARD_BT709);}
+                        try(Image image=codec.getOutputImage(out)){push(image,last/1e6,fmt);}
                         if (progress != null && last >= nextProgress) {
                             progress.onFrame(last, duration);
                             nextProgress = last + 250000;
@@ -171,8 +186,7 @@ public final class LocalVideo implements AutoCloseable {
             if(origin==Long.MIN_VALUE||last<duration-Math.max(1000000,duration/500))throw new IOException("Incomplete decode");
             return ("{\"duration\":"+duration/1e6+",\"video_origin\":"+origin/1e6+"}").getBytes(StandardCharsets.UTF_8);
         } finally {
-            try { if(started)codec.stop(); }
-            finally { try { if(codec!=null)codec.release(); } finally { demux.release(); } }
+            try { if(codec!=null)codec.release(); } finally { demux.release(); }
         }
     }
     private long nextPreview;

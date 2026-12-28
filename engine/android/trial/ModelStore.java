@@ -6,7 +6,7 @@ import org.rallycut.engine.LocalVideo;
 
 /** Only explicit HTTPS downloads. URLs are never persisted or logged. */
 final class ModelStore {
-    static final int SIZE = 5318183;
+    static final int SIZE = 1049912;
     interface Listener { void update(int bytes) throws InterruptedException; }
     interface Connect { HttpURLConnection open(URL url) throws IOException; }
     interface Verify { boolean matches(File file); }
@@ -92,7 +92,7 @@ final class ModelStore {
     }
     static void publish(File part,File target,String runtime,Listener listener)throws Exception{
         int code=LocalVideo.verifyModel(runtime,part.getAbsolutePath());
-        if(code!=0){part.delete();throw new IOException(code==-2?"模型推理自检失败":"模型校验失败，请使用配套的 BlurBall.onnx");}
+        if(code!=0){part.delete();throw new IOException(code==-2?"模型推理自检失败":"模型校验失败，请使用配套的 RallyBall-S1617.onnx");}
         listener.update(SIZE);
         if(!part.renameTo(target))throw new IOException("保存模型失败");
     }

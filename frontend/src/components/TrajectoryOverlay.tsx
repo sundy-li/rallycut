@@ -103,11 +103,11 @@ export default function TrajectoryOverlay({
             </g>
           ))}
           <text x="14" y="23" fill="#ffbd68" fontSize="12">
-            {method === "blurball-pretrained-v1"
-              ? "PRETRAINED TRACKS"
-              : method?.startsWith("rallyball-")
-                ? method.toUpperCase().replace("-", " ")
-                : "CLASSICAL BALL CANDIDATES"}
+            {method?.startsWith("rallyball-")
+              ? method.toUpperCase().replace("-", " ")
+              : method === "classical-av-v1"
+                ? "CLASSICAL BALL CANDIDATES"
+                : "PRETRAINED TRACKS"}
           </text>
         </g>
       )}

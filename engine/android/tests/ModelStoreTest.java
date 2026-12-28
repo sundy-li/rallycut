@@ -10,7 +10,7 @@ public class ModelStoreTest {
         File part = File.createTempFile("rallycut", ".part");
         byte[] bytes = new byte[ModelStore.SIZE];
         bytes[bytes.length-1] = 72;
-        URL url = ModelStore.checked("https://example.invalid/BlurBall.onnx");
+        URL url = ModelStore.checked("https://example.invalid/RallyBall-S1617.onnx");
         int[] calls={0};
         ModelStore store = new ModelStore(u -> new HttpURLConnection(u) {
             final int attempt=calls[0]++;
@@ -18,7 +18,7 @@ public class ModelStoreTest {
             public boolean usingProxy(){return false;}
             public void disconnect() {}
             public int getResponseCode(){return attempt==0?200:206;}
-            public String getHeaderField(String key){return "Content-Range".equals(key)?"bytes 1234-5318182/5318183":null;}
+            public String getHeaderField(String key){return "Content-Range".equals(key)?"bytes 1234-"+(ModelStore.SIZE-1)+"/"+ModelStore.SIZE:null;}
             public InputStream getInputStream(){
                 if(attempt==0)return new ByteArrayInputStream(bytes,0,1234);
                 if(!"bytes=1234-".equals(getRequestProperty("Range")))throw new AssertionError();
@@ -31,7 +31,7 @@ public class ModelStoreTest {
             try {ModelStore.checked("http://example.invalid/");throw new AssertionError();}catch(IOException expected){}
             try {store.download(url,false,part,n->{throw new InterruptedException();});throw new AssertionError();}catch(InterruptedException expected){}
             String revision="a".repeat(40);
-            URL hub=ModelStore.checked("https://huggingface.co/test/fixture/resolve/"+revision+"/BlurBall.onnx");
+            URL hub=ModelStore.checked("https://huggingface.co/test/fixture/resolve/"+revision+"/RallyBall-S1617.onnx");
             for(String bad:new String[]{url.toString(),hub+"?token=example",hub.toString().replace(revision,"main"),hub.toString().replace(".co/",".co.invalid/")}){
                 try{ ModelStore.sources(new URL(bad),true);throw new AssertionError(); }catch(IOException expected){}
             }

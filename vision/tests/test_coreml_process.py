@@ -7,7 +7,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import backends
-from pretrained import BlurBallDetector, normalize_input
+from pretrained import RallyBallDetector, normalize_input
 
 
 def _package():
@@ -42,7 +42,7 @@ class NormalizeTests(unittest.TestCase):
     def test_shared_normalization_matches_detector_path(self):
         rng = np.random.default_rng(0)
         windows = [[(rng.integers(0, 256, (3, 288, 512), dtype=np.uint8), None) for _ in range(3)] for _ in range(2)]
-        detector = BlurBallDetector.__new__(BlurBallDetector)
+        detector = RallyBallDetector.__new__(RallyBallDetector)
         detector._np_mean = np.array([.485, .456, .406] * 3, dtype='float32').reshape(1, 9, 1, 1)
         detector._np_std = np.array([.229, .224, .225] * 3, dtype='float32').reshape(1, 9, 1, 1)
         expected = detector.prepare_input(windows)
@@ -58,7 +58,7 @@ class ProcessCoreMLTests(unittest.TestCase):
         from coreml_process import ProcessCoreMLBackend
         rng = np.random.default_rng(1)
         windows = [[(rng.integers(0, 256, (3, 288, 512), dtype=np.uint8), None) for _ in range(3)] for _ in range(4)]
-        detector = BlurBallDetector.__new__(BlurBallDetector)
+        detector = RallyBallDetector.__new__(RallyBallDetector)
         detector._np_mean = np.array([.485, .456, .406] * 3, dtype='float32').reshape(1, 9, 1, 1)
         detector._np_std = np.array([.229, .224, .225] * 3, dtype='float32').reshape(1, 9, 1, 1)
         in_process = backends.CoreMLBackend(PACKAGE)

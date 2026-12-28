@@ -1,4 +1,4 @@
-"""BlurBall inference on a table-centred 16:9 crop (full frame without geometry).
+"""RallyBall S1617 full-frame ball detection, tracking and rally analysis.
 
 Default: no calibration prepass, no table-related failure, every model detection
 enters tracking. Live geometry only assists overlays/ball-validity rules. The
@@ -7,10 +7,11 @@ old calibration/search is explicit via table_mode='precalibrate'.
 import math
 import os
 import time
-from pretrained import MODEL,BlurBallDetector
+from pretrained import MODEL,RallyBallDetector
 from visual import Track, update_tracks
 from shot_boundary import ShotMonitor
 from inference_pipeline import run_batches
+from hotspots import Hotspots
 from performance import ProcessingRate
 from video_decode import decoded_frames,open_capture
 from rally_transits import side_view
@@ -50,7 +51,7 @@ class TrackingStage:
     """
     def __init__(self,duration,impacts=(),net_region=None):
         self.duration=duration;self.impacts=list(impacts);self.net_region=net_region
-        self.validity=BallValidity()
+        self.validity=BallValidity();self.hotspots=Hotspots()
         self.active=[];self.accepted=[];self.next_id=1
         self.current_shot=None;self.current_geometry=None;self.table_bounds=[];self.net=[]
         self.cuts=[];self.geometry_events=[];self.detection_frames=0
@@ -80,8 +81,10 @@ class TrackingStage:
             self.net=list(self.net_region if self.net_region is not None and shot.shot_id==0 else shot.net)
             validity.rebind(self.table_bounds or None,self.net,shot.method)
             self.current_geometry=shot
-        # No ROI gate: every model point, including outside any optional
-        # geometry, reaches tracking and the frame callback.
+        # Spots that keep firing (lamps, reflections) are dropped first, as in
+        # the desktop engine. No ROI gate: every other model point, including
+        # outside any optional geometry, reaches tracking and the frame callback.
+        raw=self.hotspots.filter(timestamp,raw)
         candidates=[(x*960,y*540,score) for x,y,score in raw]
         self.detection_frames+=bool(candidates)
         table_bounds=self.table_bounds
@@ -151,7 +154,7 @@ class DetectionRun:
         self.calibration_seconds=calibration_seconds;self.calibration_jump_samples=calibration_jump_samples
         cv2.setNumThreads(1)
         self.started=time.monotonic()
-        self.detector=BlurBallDetector(device=device,precision=precision)
+        self.detector=RallyBallDetector(device=device,precision=precision)
         self.calibration=None;self.calibration_error=None
         if table_mode=='precalibrate':
             from table_locator import calibrate
@@ -303,10 +306,10 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
     decoded,unique,duplicates,detection_frames,decode_state=run.decoded,run.unique,run.duplicates,stage.detection_frames,run.decode_state
     calibration,calibration_error,started=run.calibration,run.calibration_error,run.started
     geometry_available=any(segment['bounds'] for segment in segments)
-    warnings=['整帧检测与跟踪；球桌只用于可选显示与回合规则，不过滤检出点。',
+    warnings=['整帧检测与跟踪；球桌只用于可选显示与回合规则，不过滤检出点；同一位置反复出现的固定亮点不进入跟踪。',
               '声音只作弱佐证，不新建、不延长、不评分分（邻场击球声会误触发）。',
               '球检测分数不是校准后的准确率；回合切分仍是需复核的轨迹/声音规则。',
-              '官方权重独立再分发许可待确认，不随应用或 skill 打包。']
+              '模型权重为自训 RallyBall S1617，单独下载并校验，不随 skill 打包。']
     warnings.extend(monitor.warnings)
     if not geometry_available:
         warnings.append('没有可信球桌几何：未判定触网/出界等几何死球，不用全画面矩形冒充球桌。')
@@ -342,7 +345,7 @@ def analyze(video_path,duration,progress,audio_path=None,device='auto',frame_cal
              'live_preview':{'recomputes':live.computed,'seconds':round(live.seconds,3)},
              'processing_fps':round(rates.frames/stages['wall_seconds'],2) if stages['wall_seconds']>0 else 0,
              'analysis_fps':round(rates.frames/(time.monotonic()-started),2),'unscored_frames':unique-rates.frames,
-             'implementation':'full-frame-v17','play_area_version':'play-area-v1','activity_rule_version':'side-transit-v4+frame-serve-v8+perspective-activity-v2','warnings':warnings,'calibration_strategy':'search_failed' if calibration_error else 'not_required'}
+             'implementation':'full-frame-v18','candidate_filter':'hotspots-v1','play_area_version':'play-area-v1','activity_rule_version':'side-transit-v4+frame-serve-v8+perspective-activity-v2','warnings':warnings,'calibration_strategy':'search_failed' if calibration_error else 'not_required'}
     if calibration:
         summary.update(calibration_method=calibration['method'],calibration_samples=calibration['observations'],
                        calibration_first_timestamp=calibration.get('first_evidence',0),calibration_last_timestamp=calibration['last_evidence'],

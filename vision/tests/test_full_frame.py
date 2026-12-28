@@ -42,7 +42,7 @@ class FullFrameTests(unittest.TestCase):
     def run_mode(self,mode='optional',geometry=False,cut=None,pipeline=True,recorder=None):
         cap=Capture(cut);Detector.windows=[];seen=[]
         result=None
-        with mock.patch.object(neural_analysis,'BlurBallDetector',Detector),mock.patch.object(cv2,'VideoCapture',return_value=cap),\
+        with mock.patch.object(neural_analysis,'RallyBallDetector',Detector),mock.patch.object(cv2,'VideoCapture',return_value=cap),\
              mock.patch('table_locator.calibrate',side_effect=ValueError('no table')) as prepass,\
              mock.patch('table_locator.candidates',return_value=[item((200,200,800,270))] if geometry else []):
             result=neural_analysis.analyze('unit-only',4.8,lambda *_:None,table_mode=mode,pipeline=pipeline,

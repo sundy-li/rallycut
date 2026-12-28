@@ -1,6 +1,6 @@
 """Bounded decode -> main-thread GPU -> ordered CPU postprocess pipeline.
 
-Adapted from sundyli's local BlurBall MPS port (108e4f3 + working tree).
+Adapted from sundyli's earlier local MPS pipeline.
 Unlike bare blocking Queue.put/get, failures/cancellation stop both workers and
 propagate to the caller. No images/heatmaps accumulate for the whole video.
 """

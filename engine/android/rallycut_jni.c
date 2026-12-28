@@ -7,6 +7,12 @@
 typedef struct { RcSession *session; void *model; } Video;
 #define FN(name) Java_org_rallycut_engine_LocalVideo_##name
 
+// Same candidate filters as the desktop app; see Postprocess in backend/analysis/model.go.
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm,void *reserved) {
+    setenv("RALLYCUT_HOTSPOTS","1",1);
+    setenv("RALLYCUT_TABLE","1",1);
+    return JNI_VERSION_1_6;
+}
 JNIEXPORT jint JNICALL FN(verify)(JNIEnv *e,jclass cls,jbyteArray library,jbyteArray model) {
     if (!model) return -1;
     jsize n=library?(*e)->GetArrayLength(e,library):0,m=(*e)->GetArrayLength(e,model);
@@ -30,19 +36,13 @@ JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteAr
     v->model=rc_ort_open_backend(a,b,backend);
     if (!v->model) {free(v);return 0;}
     v->session=rc_session_new();
-#ifdef RC_NCNN_PROBE
-    extern int32_t probe_collect(void*,float*);
-    if(rc_session_collector(v->session,v->model,probe_collect)) {
-        rc_session_free(v->session); rc_ort_close(v->model); free(v); return 0;
-    }
-#endif
     return (jlong)(intptr_t)v;
 }
 JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint w,jint h,
-        jint left,jint top,jboolean hd,jobject y,jint ys,jint yp,jobject u,jint us,jint up,jobject cr,jint vs,jint vp){
+        jint left,jint top,jint color,jobject y,jint ys,jint yp,jobject u,jint us,jint up,jobject cr,jint vs,jint vp){
     Video *v=(Video*)(intptr_t)handle;
     if (!v || w<=0 || h<=0 || left<0 || top<0) return -1;
-    RcYuv src={.left=left,.top=top,.hd=hd};
+    RcYuv src={.left=left,.top=top,.color=(uint32_t)color};
     jobject buffers[]={y,u,cr};
     jint rows[]={ys,us,vs}, pixels[]={yp,up,vp};
     for(int i=0;i<3;i++) {

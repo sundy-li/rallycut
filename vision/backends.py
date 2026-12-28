@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def _candidates(kind):
-    suffix = "BlurBall.mlpackage" if kind == "coreml" else "BlurBall.onnx"
+    suffix = "RallyBall-S1617.mlpackage" if kind == "coreml" else "RallyBall-S1617.onnx"
     roots = []
     if os.environ.get("RALLYCUT_DATA_DIR"):
         roots.append(Path(os.environ["RALLYCUT_DATA_DIR"]))
@@ -87,7 +87,9 @@ class OnnxBackend:
             if provider in available
         ]
         self.session = ort.InferenceSession(str(path), providers=wanted)
-        self.input = self.session.get_inputs()[0].name
+        source = self.session.get_inputs()[0]
+        self.input = source.name
+        self.single = source.shape[0] == 1  # the mobile export has a fixed batch of 1
         self.providers = self.session.get_providers()
         if require_accelerator and self.providers == ["CPUExecutionProvider"]:
             # Measured 395 ms/window on CPU; never slower than the torch path.
@@ -96,8 +98,9 @@ class OnnxBackend:
 
     def predict(self, batch):
         import numpy as np
-        result = self.session.run(None, {self.input: batch.astype("float32")})[0]
-        return np.asarray(result)
+        batch = batch.astype("float32")
+        parts = np.split(batch, len(batch)) if self.single else [batch]
+        return np.concatenate([self.session.run(None, {self.input: part})[0] for part in parts])
 
 
 def create_backend(runtime=None):

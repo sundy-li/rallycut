@@ -13,7 +13,7 @@ fn main() -> anyhow::Result<()> {
     }
     asset.verify(&src)?;
     fs::create_dir(&dir)?;
-    let dest = dir.join("BlurBall.onnx");
+    let dest = dir.join("RallyBall-S1617.onnx");
     fs::copy(src, &dest)?;
     asset.verify(&dest)?;
     fs::write(dir.join("manifest.json"), MANIFEST)?;

@@ -10,12 +10,12 @@ fi
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 tools=$sdk/build-tools/35.0.0
 api=$sdk/platforms/android-35/android.jar
-apk=build/release/RallyCut-trial-arm64.apk
+apk=${RALLYCUT_APK:-build/release/RallyCut-trial-arm64.apk}
 adb install --no-incremental -r "$apk"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage"/{classes,assets}
-cp site/public/media/rallycut-demo.mp4 "$stage/assets/sample.mp4"
+cp "${RALLYCUT_VIDEO:-site/public/media/rallycut-demo.mp4}" "$stage/assets/sample.mp4"
 echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.rallycut.exporttest"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/><application/><instrumentation android:name="org.rallycut.trial.ExportSmoke" android:targetPackage="org.rallycut.trial"/></manifest>' > "$stage/AndroidManifest.xml"
 "$tools/aapt2" link -I "$api" -A "$stage/assets" --manifest "$stage/AndroidManifest.xml" -o "$stage/test.apk"
 unzip -p build/mobile/android/rallycut.aar classes.jar > "$stage/sdk.jar"

@@ -9,7 +9,7 @@ import numpy as np
 from benchmark_detector import ROOT, sample
 from backends import CoreMLBackend, locate_artifact
 from coreml_model import sidecar_ok
-from pretrained import BlurBallDetector, normalize_input
+from pretrained import RallyBallDetector, normalize_input
 
 
 def main(video):
@@ -26,7 +26,7 @@ def main(video):
         def check(maps, tr, timed=False):
             nonlocal count
             start = perf_counter()
-            expected = [BlurBallDetector.peaks(m, tr, .7) for m in maps]
+            expected = [RallyBallDetector.peaks(m, tr, .7) for m in maps]
             elapsed = perf_counter()-start
             child.stdin.write(struct.pack('<III', len(maps), *tr[-2:]))
             child.stdin.write(maps.astype('<f4', copy=False).tobytes())

@@ -56,14 +56,14 @@ dev-web:
 build:
     bash scripts/build-desktop.sh
 
-# 生成平台加速模型：macOS Core ML（ANE）+ ONNX（Windows DirectML）
+# 生成平台加速模型：macOS Core ML（ANE）+ ONNX（安卓 / Windows DirectML）
 models:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ "$(uname -s)" = "Darwin" ]; then
-      {{python}} scripts/convert_blurball_coreml.py --force
+      {{python}} vision/coreml_model.py convert --data-dir .
     fi
-    {{python}} scripts/export_blurball_onnx.py --out models/derived/BlurBall.onnx
+    {{python}} scripts/export_rallyball_onnx.py
 
 # 用本地人工标注评估回合切分；真值文件不提交 Git
 # 例：just evaluate /path/manual.json --candidate RallyCut=/tmp/ours.json --candidate TTcut=/tmp/ttcut.json

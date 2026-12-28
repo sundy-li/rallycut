@@ -75,16 +75,6 @@ public final class MainActivity extends Activity {
                 catch(Exception e){pendingPlan=null;status.setText("无法生成计划："+e.getMessage());}
             }).show();
     }
-    private void stageGpuPart(String suffix,int length,String expected)throws Exception{
-        File source=new File(getExternalFilesDir(null),"BlurBall.onnx"+suffix);
-        File target=new File(getFilesDir(),source.getName());
-        if(source.length()!=length)throw new IOException("缺少配套 GPU 模型");
-        byte[] data=new byte[length];
-        try(DataInputStream in=new DataInputStream(new FileInputStream(source))){in.readFully(data);}
-        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(data);
-        if(!String.format(Locale.ROOT,"%064x",new java.math.BigInteger(1,digest)).equals(expected))throw new IOException("GPU 模型校验失败");
-        try(FileOutputStream out=new FileOutputStream(target)){out.write(data);}
-    }
     private boolean ready;
     private String runtime(){return getApplicationInfo().nativeLibraryDir+"/libonnxruntime.so";}
     private ProgressBar progress;
@@ -145,19 +135,19 @@ public final class MainActivity extends Activity {
         root.addView(v,-1,dp(50));return v;
     }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);model=new File(getFilesDir(),"BlurBall.onnx");
+        super.onCreate(state);model=new File(getFilesDir(),ModelSource.FILE);
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         root.setPadding(dp(20),dp(12),dp(20),dp(8));setContentView(root);
-        text(root,ModelSource.VULKAN?"RallyCut   /   GPU 实验版":"RallyCut   /   Android 试用版",21,MINT);
-        text(root,"本机分析  ·  视频不上传  ·  支持音频辅助",13,0xffacc2bb);
+        text(root,"RallyCut   /   Android 试用版",21,MINT);
+        text(root,"RallyBall S1617  ·  本机分析  ·  视频不上传",13,0xffacc2bb);
         trace=new ImageView(this);root.addView(trace,-1,dp(160));trace.setVisibility(View.GONE);
         player=new VideoView(this);root.addView(player,-1,dp(178));player.setVisibility(View.GONE);
         player.setOnClickListener(v->{if(player.isPlaying())player.pause();else player.start();});
         player.setOnErrorListener((mp,a,b)->{status.setText("此视频无法回放，请尝试 H.264 MP4");return true;});
         status=text(root,"正在检查本机模型…",16,0xfff3f7f6);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);root.addView(progress,-1,dp(22));
-        download=button(root,ModelSource.URL.isEmpty()?"从 HTTPS 链接下载模型":"下载模型 · 5.1 MiB",MINT);
+        download=button(root,ModelSource.URL.isEmpty()?"从 HTTPS 链接下载模型":"下载模型 · 1.0 MiB",MINT);
         download.setOnClickListener(v->promptDownload());
         choose=button(root,"",0xffb5d5ca);cancel=button(root,"取消",0xffffbc96);
         choose.setOnClickListener(v->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ready?"video/*":"*/*"),ready?VIDEO:MODEL);});
@@ -166,42 +156,35 @@ public final class MainActivity extends Activity {
         summary=text(root,"",15,MINT);list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));busy(true);cancel.setVisibility(View.GONE);
         jobs.execute(()->{
             try {
-                if(ModelSource.VULKAN){
-                    stageGpuPart(".param",20554,"56428a40d3c28aac29ff92d37859e9f8700b7072cbeaf37d82d7756ba9f5844c");
-                    stageGpuPart(".bin",5171016,"cad5abca7890d312216d4a101178e2a95dfdc57141f87d7827fc85f05746b560");
-                    try(LocalVideo check=new LocalVideo(runtime(),model.getAbsolutePath())){
-                        runOnUiThread(()->{ready=true;status.setText("Vulkan FP16 · 请选择横屏视频，识别结果可能与 CPU 不同");});
-                    }
-                    return;
-                }
+                new File(getFilesDir(),"BlurBall.onnx").delete();
                 int code=model.isFile()?LocalVideo.verifyModel(runtime(),model.getAbsolutePath()):-1;
                 if(code==-1 && ModelSource.EMBEDDED){
                     install(null,null,false);
                     return;
                 }
-                runOnUiThread(()->{ready=code==0;status.setText(ready?"请选择横屏 720p 或 1080p 短片。":code==-2?"模型前向自检失败":"请选择配套的 BlurBall.onnx，或使用你有权访问的 HTTPS 直链。");});
+                runOnUiThread(()->{ready=code==0;status.setText(ready?"请选择横屏 720p 或 1080p 短片。":code==-2?"模型前向自检失败":"请选择配套的 RallyBall-S1617.onnx，或使用你有权访问的 HTTPS 直链。");});
             } catch(Exception | LinkageError error) {
                 runOnUiThread(()->status.setText("模型准备失败，请检查剩余空间或重新导入模型。"));
             } finally { runOnUiThread(()->busy(false)); }
         });
     }
     private void busy(boolean running){
-        choose.setEnabled(!ModelSource.VULKAN||ready);
-        download.setVisibility(!ModelSource.VULKAN&&!ModelSource.EMBEDDED&&!running&&!ready?View.VISIBLE:View.GONE);
+        choose.setEnabled(true);
+        download.setVisibility(!ModelSource.EMBEDDED&&!running&&!ready?View.VISIBLE:View.GONE);
         choose.setText(ready?"选择视频并分析":"导入本地模型");choose.setVisibility(running?View.GONE:View.VISIBLE);
         cancel.setVisibility(running?View.VISIBLE:View.GONE);
         if(running)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     private void promptDownload(){
-        EditText input=new EditText(this);input.setSingleLine();input.setHint("https://…/BlurBall.onnx");
+        EditText input=new EditText(this);input.setSingleLine();input.setHint("https://…/RallyBall-S1617.onnx");
         input.setText(ModelSource.URL);
         CheckBox mirror=new CheckBox(this);
         mirror.setText("公开模型优先使用 hf-mirror.com，失败后回到 Hugging Face");
         mirror.setChecked(!ModelSource.URL.isEmpty());
         LinearLayout options=new LinearLayout(this);options.setOrientation(LinearLayout.VERTICAL);
         options.addView(input);options.addView(mirror);
-        new AlertDialog.Builder(this).setTitle("下载模型 · 5.1 MiB").setMessage("镜像会收到模型路径，仅用于公开的固定版本链接。自定义地址请取消勾选。视频不会上传。")
+        new AlertDialog.Builder(this).setTitle("下载模型 · 1.0 MiB").setMessage("镜像会收到模型路径，仅用于公开的固定版本链接。自定义地址请取消勾选。视频不会上传。")
             .setView(options).setNegativeButton("取消",null).setPositiveButton("开始下载",(d,i)->{
                 try{java.net.URL url=ModelStore.checked(input.getText().toString().trim());
                     boolean useMirror=mirror.isChecked();
@@ -220,7 +203,7 @@ public final class MainActivity extends Activity {
         }
     }
     private void installExclusive(Uri uri,java.net.URL url,boolean mirror)throws Exception{
-        File part=new File(getFilesDir(),url==null?"import.part":"onnx-ed84f906.part");
+        File part=new File(getFilesDir(),url==null?"import.part":"rallyball-b899bffd.part");
         ModelStore.Listener listener=bytes->{
             if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException();
             runOnUiThread(()->{progress.setProgress((int)Math.min(990,bytes*1000L/ModelStore.SIZE));
@@ -228,7 +211,7 @@ public final class MainActivity extends Activity {
         };
         try{
             if(url!=null)new ModelStore().download(url,mirror,part,listener);
-            else try(InputStream in=uri==null?getAssets().open("models/BlurBall.onnx"):getContentResolver().openInputStream(uri)){
+            else try(InputStream in=uri==null?getAssets().open("models/"+ModelSource.FILE):getContentResolver().openInputStream(uri)){
                 if(in==null)throw new IOException("无法读取模型文件");
                 ModelStore.copy(in,part,0,listener);
             }

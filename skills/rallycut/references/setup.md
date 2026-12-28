@@ -13,7 +13,7 @@
 - 引导命令使用系统 Python 3；`uv` 准备隔离的 Python 3.12 环境。
 - `uv` 仅在显式 `setup` 时使用；安装说明：https://docs.astral.sh/uv/ 。
 - FFmpeg（含 FFprobe），例如 macOS `brew install ffmpeg uv`，Debian/Ubuntu 使用其包管理器安装 FFmpeg；不要未经授权执行系统级安装。
-- `setup` 安装固定版本的 NumPy、OpenCV-headless 和 PyTorch；`setup --download-model` 额外从作者官方地址下载约 6 MB 权重并校验 SHA-256。安装过程不上传视频。
+- `setup` 安装固定版本的 NumPy、OpenCV-headless 和 PyTorch；`setup --download-model` 额外从项目 GitHub Release（优先国内加速节点）下载约 1 MB 的 RallyBall S1617 权重并校验 SHA-256。安装过程不上传视频。
 - `doctor` / `analyze` 不联网，不自动安装依赖或下载模型。
 - 默认使用 Apple MPS，否则 CPU。当前实测平台为 macOS Apple Silicon；其他平台需运行 doctor / CPU 验证，不能承诺相同速度。
 
@@ -23,7 +23,7 @@
 
 - `RALLYCUT_SKILL_HOME`：缓存根目录。
 - `RALLYCUT_SKILL_PYTHON`：直接使用一个已有的 Python 可执行文件，须安装相应依赖；不会自动发现本机 RallyCut 仓库。
-- `RALLYCUT_MODEL_PATH`：官方固定权重路径；仍执行 SHA-256 校验，不能用任意同名 checkpoint 替换。
+- `RALLYCUT_MODEL_PATH`：RallyBall S1617 固定权重路径；仍执行 SHA-256 校验，不能用任意同名 checkpoint 替换。
 - `RALLYCUT_FFMPEG` / `RALLYCUT_FFPROBE`：可执行文件路径。
 - `RALLYCUT_INFERENCE_DEVICE`：`auto` / `mps` / `cpu`；其优先级高于 CLI `--device`。
 
@@ -39,11 +39,11 @@
 - **推理模式**：默认 `--device auto --precision fp32 --batch-size 4`，优先 MPS，否则 CPU。`--no-pipeline` 关闭解码 / 推理 / 后处理重叠；`--precision fp16` 仅 MPS 可用，CPU 明确报错，不静默忽略。批大小允许 1–8，但越大不一定越快；短片实测 FP32 流水线比 FP16 更快且保持原输出。
 - **MPS 不可用 / 内存不足**：经用户同意用 CPU；检查并移除冲突的 `RALLYCUT_INFERENCE_DEVICE` 后传 `--device cpu`。
 - **时间戳非单调 / 提前 EOF / 源视频变化**：不输出残缺结果；先核查文件完整性，不按固定 FPS 伪造时间轴。
-- **项目复用失败**：原视频必须存在且指纹一致；只支持 BlurBall 项目，不能将旧 mock JSON 重新命名来通过。
+- **项目复用失败**：原视频必须存在且指纹一致；只支持 RallyBall S1617 分析的项目，更早模型的项目需重新 `analyze`，不能改模型名来通过。
 - **结果路径已存在**：`analyze` / `from-project` 的 JSON 换新路径，没有覆盖开关；`export` 的 MP4 换新路径，或在用户明确要求替换旧成片时加 `--overwrite`。
 
 退出码：0 成功；1 运行 / 依赖 / 校验失败；2 参数错误；130 取消。进度写 stderr，完成摘要 / 结果 JSON 写 stdout。
 
 ## 许可边界
 
-保留的网络源码及 HRNet notices 随运行时分发。官方 BlurBall 权重单独再分发条款尚未明确：包内没有权重，不宣称商业再分发已获授权。不得在未经用户同意时将视频发送到任何远程推理服务。
+包内没有模型权重，由 `setup --download-model` 单独下载。权重为 RallyCut 维护者自训，训练数据包含 OpenTTGames（CC BY-NC-SA 4.0，非商用），不宣称可商用。不得在未经用户同意时将视频发送到任何远程推理服务。

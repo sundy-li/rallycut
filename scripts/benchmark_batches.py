@@ -18,8 +18,8 @@ def reference(video, limit, fp32=False):
     from pretrained import normalize_input
     # Replace only model construction and the downstream consumer. Use the
     # production frame source including shot detection, dedup and tail handling.
-    detector = analysis.BlurBallDetector.__new__(analysis.BlurBallDetector)
-    with patch.object(analysis, 'BlurBallDetector', return_value=detector):
+    detector = analysis.RallyBallDetector.__new__(analysis.RallyBallDetector)
+    with patch.object(analysis, 'RallyBallDetector', return_value=detector):
         run = analysis.DetectionRun(str(video), limit, lambda *_: None)
     cuts, pts, batches = [], [], []
     push = run.monitor.push

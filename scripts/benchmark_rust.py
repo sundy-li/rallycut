@@ -18,7 +18,7 @@ def opencv(video, limit, audit, mode):
     if mode == 'chw':
         import sys
         sys.path.insert(0, str(ROOT / 'vision'))
-        from pretrained import BlurBallDetector
+        from pretrained import RallyBallDetector
     pts, hashes = [], []
     start = time.perf_counter()
     cap = cv2.VideoCapture(str(video), cv2.CAP_FFMPEG)
@@ -31,7 +31,7 @@ def opencv(video, limit, audit, mode):
             if t > limit:
                 break
             if mode == 'chw':
-                frame = np.ascontiguousarray(BlurBallDetector.prepare_frame(frame)[0])
+                frame = np.ascontiguousarray(RallyBallDetector.prepare_frame(frame)[0])
             elif mode == 'affine':
                 h, w = frame.shape[:2]
                 s = min(512/w, 288/h)

@@ -1,19 +1,17 @@
-"""Pinned BlurBall inference. No auto-download or unsafe pickle loading."""
+"""Pinned RallyBall S1617 inference. No auto-download or unsafe pickle loading."""
 import hashlib
-import json
 import os
 import sys
 from pathlib import Path
 
-MODEL = 'blurball-pretrained-v1'
-WEIGHTS_SHA256 = '3545206c7155194ea654899d33579c88c9fd8e82c632cbdbae3b0c0ec3f2985f'
-WEIGHTS_URL = 'https://cloud.cs.uni-tuebingen.de/public.php/dav/files/6Z8TpM3sXRKHzGC/blurball_best'
-
-
-class Config(dict):
-    def __getattr__(self, key):
-        value = self[key]
-        return Config(value) if isinstance(value, dict) else value
+MODEL = 'rallyball-s1617'
+WEIGHTS_FILE = 'rallyball-s1617.pth'
+WEIGHTS_BYTES = 1104323
+WEIGHTS_SHA256 = '7cd49a9fa2b7f1dc15ae390dc1066d41ab1481aa34d590cf54c74d8d1d3c48b8'
+# Desktop results name the digest of the Core ML export of the same weights
+# (backend/analysis/model.go WeightsSHA256); accepted when reading projects.
+COREML_WEIGHTS_SHA256 = 'c4a08f8a71917e45a66dd71c728403b9a858486779fca4ba8ff537606fd9e8d9'
+WEIGHTS_URL = 'https://github.com/sundy-li/rallycut/releases/download/model-rallyball-s1617/rallyball-s1617.pth'
 
 
 def locate_weights():
@@ -29,7 +27,7 @@ def locate_weights():
     roots.append(Path.home()/'Library/Application Support/RallyCut')
     for root in roots:
         for parent in [root, *list(root.parents)[:6]]:
-            for relative in ('models/weights/blurball_best.pth', 'models/blurball_best.pth'):
+            for relative in (f'models/weights/{WEIGHTS_FILE}', f'models/{WEIGHTS_FILE}'):
                 path = parent/relative
                 if path.is_file():
                     return path
@@ -48,7 +46,7 @@ def normalize_input(batch):
     return (batch/255.0-mean)/std
 
 
-class BlurBallDetector:
+class RallyBallDetector:
     def __init__(self, weights=None, device='auto', threshold=.7, precision='fp32', runtime='auto'):
         from backends import create_backend
         if not .01 <= threshold <= .99:
@@ -65,11 +63,11 @@ class BlurBallDetector:
             self._np_std=np.array([.229,.224,.225]*3,dtype='float32').reshape(1,9,1,1)
             return
         import torch
-        from vendor.blurball.network import BlurBall
+        from rallyball_net import RallyBall
         if precision not in ('fp32','fp16'):
             raise ValueError('precision must be fp32 or fp16')
         path = Path(weights) if weights else locate_weights()
-        if path.stat().st_size != 6156034:
+        if path.stat().st_size != WEIGHTS_BYTES:
             raise ValueError('视觉模型权重 SHA-256 / 文件大小不匹配，拒绝加载未知 checkpoint')
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if digest != WEIGHTS_SHA256:
@@ -87,10 +85,9 @@ class BlurBallDetector:
         # inference to 2 threads: CPU-only hosts (including x64 builds inside a
         # Windows-on-ARM VM) gain from the remaining cores.
         torch.set_num_threads(max(2, min(4, os.cpu_count() or 2)))
-        cfg = Config(json.loads((Path(__file__).parent/'vendor/blurball/config.json').read_text()))
-        self.model = BlurBall(cfg)
+        self.model = RallyBall()
         checkpoint = torch.load(path, map_location='cpu', weights_only=True)
-        self.model.load_state_dict(checkpoint['model_state_dict'], strict=True)
+        self.model.load_state_dict(checkpoint['model'], strict=True)
         self.model.eval().to(device)
         if precision=='fp16':
             self.model.half()
@@ -116,7 +113,7 @@ class BlurBallDetector:
     def preprocess(frame):
         """Legacy FP32 API retained for parity checks and external callers."""
         import numpy as np
-        tensor,transform=BlurBallDetector.prepare_frame(frame)
+        tensor,transform=RallyBallDetector.prepare_frame(frame)
         tensor=tensor.astype('float32')/255
         tensor=(tensor-np.array([.485,.456,.406],dtype='float32')[:,None,None])/np.array([.229,.224,.225],dtype='float32')[:,None,None]
         return tensor,transform
@@ -192,7 +189,7 @@ class BlurBallDetector:
         batch=self.prepare_batch(windows)
         dtype=torch.float16 if self.precision=='fp16' else torch.float32
         with torch.inference_mode():
-            logits=self.model(batch.to(device=self.device,dtype=dtype))[0]
+            logits=self.model.logits(batch.to(device=self.device,dtype=dtype))
             # FP32 sigmoid also in FP16 mode avoids extra half-score rounding.
             return logits.float().sigmoid().cpu().numpy()
 

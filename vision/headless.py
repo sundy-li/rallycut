@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from pretrained import MODEL, WEIGHTS_SHA256, locate_weights
+from pretrained import COREML_WEIGHTS_SHA256, MODEL, WEIGHTS_BYTES, WEIGHTS_SHA256, locate_weights
 
 
 class Deadline:
@@ -105,7 +105,7 @@ def validate_result(result, duration, require_tracks=True):
     if result.get('protocol_version')!=1 or result.get('model')!=MODEL:
         raise ValueError('expected an actual pretrained-model result, not mock/classical data')
     summary = result.get('summary')
-    if not isinstance(summary,dict) or summary.get('method')!=MODEL or summary.get('weights_sha256')!=WEIGHTS_SHA256:
+    if not isinstance(summary,dict) or summary.get('method')!=MODEL or summary.get('weights_sha256') not in (WEIGHTS_SHA256,COREML_WEIGHTS_SHA256):
         raise ValueError('missing or unrecognized pretrained weight provenance')
     for key in ('processing_fps','analysis_fps'):
         if key in summary and (not finite(summary[key]) or summary[key]<0):
@@ -264,7 +264,7 @@ def doctor():
             checks[name]={'ready':False,'error':str(error)}
     try:
         path=locate_weights()
-        if path.stat().st_size!=6156034 or hashlib.sha256(path.read_bytes()).hexdigest()!=WEIGHTS_SHA256:
+        if path.stat().st_size!=WEIGHTS_BYTES or hashlib.sha256(path.read_bytes()).hexdigest()!=WEIGHTS_SHA256:
             raise ValueError('weight checksum mismatch')
         checks['model']={'ready':True,'path':str(path),'sha256':WEIGHTS_SHA256}
     except Exception as error:
@@ -274,8 +274,7 @@ def doctor():
         import torch
         mps=torch.backends.mps.is_available()
     ready=all(item['ready'] for item in checks.values())
-    print(json.dumps({'ready':ready,'checks':checks,'device':'mps' if mps else 'cpu',
-                      'weight_redistribution_license':'unconfirmed'},ensure_ascii=False))
+    print(json.dumps({'ready':ready,'checks':checks,'device':'mps' if mps else 'cpu'},ensure_ascii=False))
     return 0 if ready else 1
 
 

@@ -179,7 +179,7 @@ func (a *App) GetState() State {
 		_, pythonErr := exec.LookPath(a.python)
 		deps["python3"] = a.python != "" && pythonErr == nil
 		deps["opencv_numpy"] = a.visionReady
-		deps["blurball_weights_torch"] = a.modelReady
+		deps["model_weights_torch"] = a.modelReady
 	}
 	state := State{Project: project.Clone(a.current), ProjectPath: a.projectPath, Dependencies: deps, Error: a.initError, CanUndo: a.current != nil && len(a.history.undo) > 0, CanRedo: a.current != nil && len(a.history.redo) > 0, Build: buildinfo.Get()}
 	if a.setup != nil {

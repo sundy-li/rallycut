@@ -166,18 +166,13 @@ function defaultProjectName(date = new Date()) {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
-// Upstream model branding stays out of the product UI, including messages
-// restored from older project files.
-export const maskModelName = (text: string) =>
-  text.replace(/blurball/gi, "视觉模型");
-
 // Friendly names plus the exact command that fixes a missing dependency.
 const depHints: Record<string, { label: string; fix: string }> = {
   ffmpeg: { label: "ffmpeg", fix: "brew install ffmpeg" },
   ffprobe: { label: "ffprobe", fix: "brew install ffmpeg" },
   python3: { label: "Python 3", fix: "just setup" },
   opencv_numpy: { label: "OpenCV / NumPy", fix: "just setup" },
-  blurball_weights_torch: {
+  model_weights_torch: {
     label: "视觉模型权重与 PyTorch",
     fix: "just setup-model",
   },
@@ -1048,7 +1043,7 @@ export default function App() {
         )}
         {p.analysis.warnings.map((warning) => (
           <p className="analysis-warning" key={warning}>
-            {maskModelName(warning)}
+            {warning}
           </p>
         ))}
       </div>
@@ -2068,7 +2063,7 @@ export default function App() {
         )}
         {error && (
           <div className="notice error" role="alert">
-            <span>{maskModelName(error)}</span>
+            <span>{error}</span>
             <button
               className="icon-button"
               aria-label="关闭错误"
@@ -3031,7 +3026,7 @@ export default function App() {
                 <strong>
                   {job.kind === "analysis" ? "真实视觉分析" : "MP4 导出"}
                 </strong>
-                <span>{maskModelName(job.message)}</span>
+                <span>{job.message}</span>
               </span>
               {running ? (
                 <button

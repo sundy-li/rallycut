@@ -2,6 +2,9 @@
 //! on the floor fall outside. Bounds are normalized [left, top, right, bottom] of the table surface.
 //! Without bounds every candidate is kept. Margins are in table widths (960x540 pixel scale):
 //! 0.3 to each side, 0.6 above, and the table height plus 0.3 below.
+use crate::session::{Geometry, Session};
+use anyhow::Result;
+
 pub fn near_table(bounds: &[f64], c: &[f64; 3]) -> bool {
     let [l, t, r, b] = match bounds {
         [l, t, r, b] => [*l, *t, *r, *b],
@@ -96,6 +99,74 @@ pub fn coverage<'a>(
 }
 
 pub const MIN_COVERAGE: f64 = 0.9;
+
+/// One scored frame: time, shot, shot start, table bounds, candidates.
+pub type Scored = (f64, usize, f64, Vec<f64>, Vec<[f64; 3]>);
+
+/// Rebuild the analysis with candidates outside the main-table play zone removed, if the table
+/// (per-shot calibration, else the 8-minute seed) contains the long strokes of the unfiltered run.
+/// Returns the coverage and, when accepted, the filtered result.
+pub fn table_filtered(
+    log: &[Scored],
+    seed: Option<[f64; 4]>,
+    manual: bool,
+    unfiltered: &serde_json::Value,
+    finish: impl FnOnce(Session) -> Result<serde_json::Value>,
+) -> Result<(Option<f64>, Option<serde_json::Value>)> {
+    let seed = seed.map(Vec::from);
+    let table = |i: usize| -> Option<&[f64]> {
+        // A user-marked table wins over per-shot calibration.
+        let b = &log[i].3;
+        if b.len() == 4 && !manual {
+            Some(b)
+        } else {
+            seed.as_deref()
+        }
+    };
+    let at = |t: f64| {
+        table(
+            log.partition_point(|f| f.0 < t - 1e-6)
+                .min(log.len().saturating_sub(1)),
+        )
+    };
+    let tracks: Vec<Vec<[f64; 3]>> = unfiltered["tracks"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("tracks"))?
+        .iter()
+        .map(|tr| {
+            tr["points"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    [
+                        p["t"].as_f64().unwrap_or(0.),
+                        p["x"].as_f64().unwrap_or(0.),
+                        p["y"].as_f64().unwrap_or(0.),
+                    ]
+                })
+                .collect()
+        })
+        .collect();
+    let coverage = coverage(at, &tracks);
+    if !coverage.is_some_and(|c| c >= MIN_COVERAGE) {
+        return Ok((coverage, None));
+    }
+    let mut session = Session::default();
+    for (i, (t, shot, start, _, raw)) in log.iter().enumerate() {
+        let g = Geometry {
+            shot: *shot,
+            start: *start,
+            ..Default::default()
+        };
+        let kept = match table(i) {
+            Some(b) => filter(b, raw),
+            None => raw.clone(),
+        };
+        session.observe(*t, &g, &kept)?;
+    }
+    Ok((coverage, Some(finish(session)?)))
+}
 
 #[test]
 fn keeps_play_volume_only() {

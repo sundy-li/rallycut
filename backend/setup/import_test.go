@@ -14,7 +14,7 @@ func TestImportWeightsFileVerifiesPinnedContent(t *testing.T) {
 	sum := sha256.Sum256(payload)
 	spec := weightsSpec{SHA256: hex.EncodeToString(sum[:]), Bytes: int64(len(payload))}
 	dir := t.TempDir()
-	dest := filepath.Join(dir, "models", "weights", "blurball_best.pth")
+	dest := filepath.Join(dir, "models", "weights", "rallyball-s1617.pth")
 
 	write := func(name string, data []byte) string {
 		path := filepath.Join(dir, name)
@@ -34,7 +34,7 @@ func TestImportWeightsFileVerifiesPinnedContent(t *testing.T) {
 		}
 	}
 
-	good := write("blurball_best", payload)
+	good := write("rallyball-s1617.pth", payload)
 	if err := importWeightsFile(good, dest, spec); err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@
     "rotation": 0,
     "bit_rate": 8233650
   },
-  "model": "blurball-pretrained-v1",
+  "model": "rallyball-s1617",
   "review_required": true,
   "segments": [
     {
@@ -39,7 +39,7 @@
     }
   ],
   "summary": {
-    "method": "blurball-pretrained-v1",
+    "method": "rallyball-s1617",
     "decoded_frames": 2697,
     "sampled_frames": 2697,
     "track_count": 12,
@@ -47,7 +47,7 @@
     "table_bounds": [0.1, 0.3, 0.9, 0.5],
     "scene_changes": 0,
     "audio_impacts": 20,
-    "weights_sha256": "3545206c7155194ea654899d33579c88c9fd8e82c632cbdbae3b0c0ec3f2985f",
+    "weights_sha256": "7cd49a9fa2b7f1dc15ae390dc1066d41ab1481aa34d590cf54c74d8d1d3c48b8",
     "device": "mps",
     "detection_frames": 300,
     "duplicate_frames": 0,
@@ -76,7 +76,7 @@
 - `summary.table_mode` 为 `optional`（默认，非阻塞辅助）、`off`、`precalibrate`（显式旧搜索）；`geometry_available` 表示曾获得可用几何。`table_bounds` 可为空、null 或缺省，不代表错误，不能填 `[0,0,1,1]` 冒充桌面；`table_segments` 逐时段记录几何空缺，缺失时不启用几何死球规则。
 - 只有显式预校准才有后段球桌跳搜摘要：`calibration_jump_samples/jump_windows/jump_budget/search_extent_seconds`（均带 `calibration_` 前缀），策略为 `*_then_jump`，并保留 `calibration_first_timestamp/last_timestamp`。初始窗口 `calibration_search_seconds` 不等于整片覆盖范围；不要将“最远检查到”说成“此前所有帧都检查过”。
 - `summary.activity_rule_version=perspective-activity-v2` 表示可用斜视几何时启用活动分段（v1 为旧规则）；v2 在实际确认时间结束，不回溯慢球窗口，局部持续恢复撤销待结束。`ball_settled/activity_gap` 仅为球路放缓/观测中断，`live_ball_evidence` 为活动启动证据，不得宣称触网或出界。它们的保护边界与其他回合边界一样保留；分段规则不删模型点/轨迹，输入路径变化须另做 A/B，不能套用原始点一致结论。无几何时不套用此活动规则。
-- `activity_rule_version=side-transit-v4+frame-serve-v8+perspective-activity-v2`（`implementation=full-frame-v17`）：可信侧视几何（`side-color-rim`、宽高比 > 4）按过台分段（以 `transit_gap` 结束）；其他时段（含斜视框、无几何）在球沿画面横向往返时按自校准画面坐标的抛球发球 / 击球分段（以 `stroke_gap` 结束），看到发球前颠球时回合从颠球开始，第一拍快球前来回的轻打（软发球、搓球）算回合开头，击球后长时间慢速漂移（球在滚 / 被拿走）视为死球，没有抛球且只有一段球飞行、别无其他运动的（回合间把球打回 / 打走）不算回合，`start_reason=serve_prep`；该规则不能运行时斜视框回退 `perspective-activity-v2`。这些结束原因都不是触网 / 出界判定。
+- `activity_rule_version=side-transit-v4+frame-serve-v8+perspective-activity-v2`（`implementation=full-frame-v18`；`candidate_filter=hotspots-v1` 表示固定亮点已在跟踪前丢弃）：可信侧视几何（`side-color-rim`、宽高比 > 4）按过台分段（以 `transit_gap` 结束）；其他时段（含斜视框、无几何）在球沿画面横向往返时按自校准画面坐标的抛球发球 / 击球分段（以 `stroke_gap` 结束），看到发球前颠球时回合从颠球开始，第一拍快球前来回的轻打（软发球、搓球）算回合开头，击球后长时间慢速漂移（球在滚 / 被拿走）视为死球，没有抛球且只有一段球飞行、别无其他运动的（回合间把球打回 / 打走）不算回合，`start_reason=serve_prep`；该规则不能运行时斜视框回退 `perspective-activity-v2`。这些结束原因都不是触网 / 出界判定。
 - 默认回合状态为 `dead-ball-v1`。`summary.rally_events` 提供死球/重新发球证据，包含回溯 `time` 和确认时刻 `confirmed_at`，不是裁判真值。`net_region_source` 可为 `unavailable`，此时不能声称判定了触网。
 - 片段可带 `end_reason/end_event_time/end_confidence` 与下一段 `boundary_before/start_reason`。必须保留这些边界；不能按前后缓冲或声音连续性重新合并回去。剪辑上下文与识别时间不同，明确展示两者。
 - `summary.warnings` 必须向用户如实概括，不能因结果非空而省略限制。

@@ -71,13 +71,13 @@ func ModelDetailContext(parent context.Context, python, worker, dataDir string) 
 	defer cancel()
 	code := `import sys,hashlib,torch,numpy as np
 sys.path.insert(0,sys.argv[1])
-from pretrained import locate_weights,WEIGHTS_SHA256,BlurBallDetector
+from pretrained import locate_weights,WEIGHTS_SHA256,RallyBallDetector
 assert torch.from_numpy(np.zeros((1,),dtype=np.float32)).numpy().shape==(1,)
 p=locate_weights()
 assert hashlib.sha256(p.read_bytes()).hexdigest()==WEIGHTS_SHA256,'model digest mismatch'
-d=BlurBallDetector(device='cpu',runtime='torch')
+d=RallyBallDetector(device='cpu',runtime='torch')
 with torch.inference_mode():
- out=d.model(torch.zeros((1,9,288,512),dtype=torch.float32))[0]
+ out=d.model(torch.zeros((1,9,288,512),dtype=torch.float32))
  assert torch.isfinite(out).all(),'non-finite model output'
 print('model forward OK',tuple(out.shape))`
 	cmd := childproc.CommandContext(ctx, python, "-I", "-c", code, filepath.Dir(worker))

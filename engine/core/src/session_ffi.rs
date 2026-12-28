@@ -293,9 +293,11 @@ pub unsafe extern "C" fn rc_session_result(
         match operation {
             0 => {
                 let mut args: Final = serde_json::from_slice(bytes).ok()?;
+                let mut log = None;
                 if let Some(mut p) = h.pipeline.take() {
                     p.drain(h.session.as_mut()?).ok()?;
                     args.cuts = p.cuts;
+                    log = p.log;
                 }
                 let audio = h.audio.take().filter(|_| !args.discard_audio);
                 let has_audio = audio.is_some();
@@ -309,11 +311,21 @@ pub unsafe extern "C" fn rc_session_result(
                     args.impacts.sort_by(f64::total_cmp);
                 }
                 let count = args.impacts.len();
-                let mut result = h
-                    .session
-                    .take()?
-                    .finish(args.duration, args.cuts, args.impacts, args.gap)
-                    .ok()?;
+                let finish = |s: Session| {
+                    s.finish(
+                        args.duration,
+                        args.cuts.clone(),
+                        args.impacts.clone(),
+                        args.gap,
+                    )
+                };
+                let mut result = finish(h.session.take()?).ok()?;
+                if let Some(log) = log {
+                    let (_, filtered) =
+                        crate::play_zone::table_filtered(&log, None, false, &result, finish)
+                            .ok()?;
+                    result = filtered.unwrap_or(result);
+                }
                 if has_audio {
                     result["audio_impacts"] = serde_json::json!(count);
                 }

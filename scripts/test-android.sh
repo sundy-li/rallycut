@@ -25,11 +25,12 @@ audio=(-c:a aac)
 if [[ ${RALLYCUT_SILENT:-0} == 1 ]]; then audio=(-an); fi
 if [[ ${RALLYCUT_FULL_DEMO:-0} == 1 ]]; then
   [[ ${RALLYCUT_SILENT:-0} == 0 ]] || exit 2
-  cp site/public/media/rallycut-demo.mp4 "$stage/sample.mp4"
+  cp "${RALLYCUT_VIDEO:-site/public/media/rallycut-demo.mp4}" "$stage/sample.mp4"
 else
   ffmpeg -loglevel error -i site/public/media/rallycut-demo.mp4 -t 3 "${audio[@]}" -vf scale=640:360 -c:v libx264 -pix_fmt yuv420p -color_range tv -colorspace bt709 "$stage/sample.mp4"
 fi
 "${run[@]}" push "$stage/smoke.jar" "$stage/sample.mp4" "$stage/jni/arm64-v8a/librallycut_jni.so" "$remote/"
 "${run[@]}" push "${RALLYCUT_ANDROID_ORT:?Set path to ARM64 libonnxruntime.so}" "$remote/libonnxruntime.so"
-"${run[@]}" push "${RALLYCUT_ONNX_MODEL:?Set path to local BlurBall.onnx}" "$remote/model.onnx"
+"${run[@]}" push "${RALLYCUT_ONNX_MODEL:?Set path to local RallyBall-S1617.onnx}" "$remote/model.onnx"
 "${run[@]}" shell "chmod 444 $remote/smoke.jar && CLASSPATH=$remote/smoke.jar LD_LIBRARY_PATH=$remote app_process /system/bin Smoke $remote ${RALLYCUT_SILENT:-0} $backend ${RALLYCUT_FULL_DEMO:-0}"
+if [[ -n ${RALLYCUT_RESULT:-} ]]; then "${run[@]}" pull "$remote/result.json" "$RALLYCUT_RESULT"; fi

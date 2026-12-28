@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Same-video correctness/throughput comparison against a frozen vision snapshot.
 
-Run with project .venv Python. The local BlurBall repo is read-only and NOT an
+Run with project .venv Python. Snapshots are read-only and NOT an
 inference dependency. Output retains per-frame predictions for audit, not labels.
 """
 import argparse
@@ -22,14 +22,14 @@ def run(args):
     import cv2
     import torch
     # Warm shader caches, not inference/results. Same trained checkpoint for all.
-    from pretrained import BlurBallDetector
+    from pretrained import RallyBallDetector
     cap=cv2.VideoCapture(str(args.video));prepared=[]
     for _ in range(3):
         ok,frame=cap.read()
         if not ok:raise ValueError('sample needs >=3 frames')
-        prepared.append(BlurBallDetector.preprocess(frame))
+        prepared.append(RallyBallDetector.preprocess(frame))
     cap.release()
-    warm=BlurBallDetector(device='mps',**({'precision':'fp16'} if args.mode=='fp16-pipeline' else {}))
+    warm=RallyBallDetector(device='mps',**({'precision':'fp16'} if args.mode=='fp16-pipeline' else {}))
     for _ in range(2):warm.predict([prepared]*4)
     torch.mps.synchronize();del warm
     probe=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(args.video)],text=True)

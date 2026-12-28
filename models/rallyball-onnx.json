@@ -1,0 +1,8 @@
+{
+  "source": "RallyBall runs/cx-soup/e16e17/small.pt (sha256 21350fd0d603f9d068c850717ea079992c856d2c0b9cfc34d1ff43f40592e173), exported by scripts/export_rallyball_onnx.py",
+  "version": "rallyball-s1617-onnx",
+  "bytes": 1049912,
+  "sha256": "b899bffd52124ffacc4d56516c8f0f77e401984270e808e82d5275fe04e21a7b",
+  "bundling": "approved",
+  "license_reference": "Self-trained by the RallyCut maintainer, who approved bundling it in the shareable Android APK; see docs/licenses.md (Android offline trial)."
+}

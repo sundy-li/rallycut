@@ -271,7 +271,7 @@ func Validate(r *Result, duration float64) error {
 	if r.Summary.HardwareDecode && r.Summary.Decoder != "videotoolbox" && r.Summary.Decoder != "rust-ffmpeg" {
 		return fmt.Errorf("硬件解码来源不匹配")
 	}
-	if r.Model == Model && r.Summary.WeightsSHA256 != WeightsSHA256 {
+	if r.Model == Model && r.Summary.WeightsSHA256 != WeightsSHA256 && r.Summary.WeightsSHA256 != SourceWeightsSHA256 {
 		return fmt.Errorf("预训练权重来源不匹配")
 	}
 	if len(r.Rallies) > 0 && len(r.Tracks) == 0 {

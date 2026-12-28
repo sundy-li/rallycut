@@ -17,7 +17,7 @@ import (
 func TestCoreMLConversionWithRealRuntime(t *testing.T) {
 	python, weights := os.Getenv("RALLYCUT_COREML_E2E"), os.Getenv("RALLYCUT_COREML_WEIGHTS")
 	if python == "" || weights == "" || !analysis.CoreMLSupported() {
-		t.Skip("set RALLYCUT_COREML_E2E=<python> and RALLYCUT_COREML_WEIGHTS=<blurball_best.pth> on Apple silicon")
+		t.Skip("set RALLYCUT_COREML_E2E=<python> and RALLYCUT_COREML_WEIGHTS=<rallyball-s1617.pth> on Apple silicon")
 	}
 	dir := t.TempDir()
 	t.Setenv("RALLYCUT_DATA_DIR", dir)

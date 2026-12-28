@@ -21,7 +21,7 @@ def run(video, duration, native):
         subprocess.run(['ffmpeg','-v','error','-nostdin','-i',video,'-t',str(duration),'-map','0:a:0',
                         '-ac','1','-ar','16000','-c:a','pcm_s16le',wav],check=True)
         req = dict(type='analyze', job_id='bench', protocol_version=1, duration=duration,
-                   video_path=str(video), audio_path=str(wav), config=dict(detector='blurball-pretrained-v1'))
+                   video_path=str(video), audio_path=str(wav), config=dict(detector='rallyball-s1617'))
         p = subprocess.run([sys.executable,'-u',ROOT/'vision/worker.py'],env=env,
                            input=json.dumps(req)+'\n',text=True,stdout=subprocess.PIPE,timeout=1800)
         seconds = perf_counter()-start

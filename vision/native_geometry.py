@@ -120,7 +120,7 @@ class NativeRun:
         from backends import locate_artifact
         from coreml_model import sidecar_ok
         from pretrained import WEIGHTS_SHA256
-        from pretrained import BlurBallDetector
+        from pretrained import RallyBallDetector
         self.started = time.monotonic()
         self.binary = Path(binary)
         if not self.binary.is_absolute() or not self.binary.is_file():
@@ -133,7 +133,7 @@ class NativeRun:
             self.detector = SimpleNamespace(device='coreml', precision='fp16', sha256=WEIGHTS_SHA256)
         else:
             self.package = None
-            self.detector = BlurBallDetector()
+            self.detector = RallyBallDetector()
         self.path, self.duration = path, duration
         self.monitor = ShotMonitor(geometry=True)
         self.calibration = self.calibration_error = None

@@ -20,7 +20,7 @@ func run() error {
 	input := flag.String("input", "", "source video (read only)")
 	output := flag.String("output", "", "analysis JSON output (required)")
 	projectFile := flag.String("project", "", "optional new *-rallycut.json project")
-	detector := flag.String("detector", analysis.Model, "detector: blurball-pretrained-v1 (default), classical-av-v1 (explicit comparison)")
+	detector := flag.String("detector", analysis.Model, "detector: rallyball-s1617 (default), classical-av-v1 (explicit comparison)")
 	flag.Parse()
 	if *input == "" || *output == "" {
 		return fmt.Errorf("usage: analyze -input match.mp4 -output /tmp/analysis.json [-project /tmp/20261024-152433-rallycut.json]")

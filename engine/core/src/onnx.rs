@@ -46,7 +46,7 @@ impl Model {
                 && session.inputs()[0].name() == "frames"
                 && session.outputs().len() == 1
                 && session.outputs()[0].name() == "heatmap",
-            "wrong BlurBall graph"
+            "unexpected model graph"
         );
         Ok(Self(session))
     }

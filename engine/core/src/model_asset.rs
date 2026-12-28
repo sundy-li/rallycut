@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, path::Path};
 
 const LIMIT: u64 = 32_000_000;
-pub const MANIFEST: &str = include_str!("../../../models/blurball-onnx.json");
+pub const MANIFEST: &str = include_str!("../../../models/rallyball-onnx.json");
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Bundling {

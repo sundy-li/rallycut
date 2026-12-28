@@ -12,7 +12,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vision'))
-from pretrained import BlurBallDetector
+from pretrained import RallyBallDetector
 
 
 def sample(video, count):
@@ -24,7 +24,7 @@ def sample(video, count):
             ok, frame = cap.read()
             if not ok:
                 raise ValueError(f'need {count} readable frames')
-            pair = BlurBallDetector.prepare_frame(frame)
+            pair = RallyBallDetector.prepare_frame(frame)
             digest.update(pair[0].tobytes())
             frames.append(pair)
     finally:
@@ -36,7 +36,7 @@ def measure(mode, batches, repeats, reference):
     coreml = mode == 'coreml'
     device = 'cpu' if mode == 'cpu' else 'mps'
     loading = perf_counter()
-    detector = BlurBallDetector(runtime='coreml' if coreml else 'torch', device=device)
+    detector = RallyBallDetector(runtime='coreml' if coreml else 'torch', device=device)
     try:
         if detector.device != ('coreml' if coreml else device):
             raise RuntimeError(f'{mode} unavailable; got {detector.device}')

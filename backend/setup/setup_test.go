@@ -20,7 +20,7 @@ func TestDefaultWeightsMatchesManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.ID != "blurball-pretrained-v1" || spec.URL == "" || len(spec.SHA256) != 64 || spec.Bytes <= 0 {
+	if spec.ID != "rallyball-s1617" || spec.URL == "" || len(spec.SHA256) != 64 || spec.Bytes <= 0 {
 		t.Fatalf("unexpected spec: %+v", spec)
 	}
 }
@@ -33,7 +33,7 @@ func TestDownloadVerifiesContent(t *testing.T) {
 	}))
 	defer server.Close()
 
-	dest := filepath.Join(t.TempDir(), "blurball_best.pth")
+	dest := filepath.Join(t.TempDir(), "rallyball-s1617.pth")
 	var last int64
 	if err := download(context.Background(), server.URL, dest, int64(len(payload)), func(written, _ int64) {
 		last = written

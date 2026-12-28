@@ -16,7 +16,7 @@ MANIFEST = Path(__file__).resolve().parents[2] / 'models/manifest.json'
 
 class DownloadModelTests(unittest.TestCase):
     def test_sources_match_manifest(self):
-        model = next(m for m in json.loads(MANIFEST.read_text())['models'] if m['id'] == 'blurball-pretrained-v1')
+        model = next(m for m in json.loads(MANIFEST.read_text())['models'] if m['id'] == 'rallyball-s1617')
         self.assertEqual(model['weights_url'], WEIGHTS_URL)
         self.assertEqual(model['weights_bytes'], download_model.WEIGHTS_BYTES)
         self.assertEqual(model['weights_sha256'], WEIGHTS_SHA256)

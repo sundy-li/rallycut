@@ -1,4 +1,4 @@
-"""Local Core ML derivative of the pinned BlurBall weights (Apple silicon).
+"""Local Core ML derivative of the pinned RallyBall weights (Apple silicon).
 
 The .mlpackage is derived from the weights, so it is never shipped: the
 desktop setup converts it once on the user's Mac. A sidecar JSON written only
@@ -24,8 +24,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # Bump when conversion settings change; old packages then stop matching.
-CONVERTER = 'coreml-fp16-b14-v1'
-PACKAGE = 'BlurBall.mlpackage'
+CONVERTER = 'coreml-fp16-b14-v2'
+PACKAGE = 'RallyBall-S1617.mlpackage'
 SIDECAR = PACKAGE + '.json'
 FAILED = PACKAGE + '.failed.json'
 # Measured on random inputs: max |diff| 2e-4, corr 0.99999.
@@ -63,20 +63,9 @@ def failure_recorded(data_dir):
 
 
 def _load_torch_model():
-    import torch
-    from pretrained import BlurBallDetector
-    detector = BlurBallDetector(device='cpu', runtime='torch')  # verifies size + SHA-256
-
-    class SigmoidHead(torch.nn.Module):
-        """Match BlurBallDetector.predict_heatmaps(): scale-0 logits, then sigmoid."""
-        def __init__(self, model):
-            super().__init__()
-            self.model = model
-
-        def forward(self, frames):
-            return self.model(frames)[0].sigmoid()
-
-    return SigmoidHead(detector.model).eval()
+    from pretrained import RallyBallDetector
+    # Verifies size + SHA-256; forward() is logits + sigmoid like predict_heatmaps().
+    return RallyBallDetector(device='cpu', runtime='torch').model
 
 
 def convert_package(output):
@@ -97,7 +86,7 @@ def convert_package(output):
         compute_precision=ct.precision.FLOAT16,
         convert_to='mlprogram',
     )
-    model.short_description = 'RallyCut BlurBall heatmap (FP16, local derivative of pinned weights)'
+    model.short_description = 'RallyCut RallyBall S1617 heatmap (FP16, local derivative of pinned weights)'
     model.save(str(output))
     return wrapper
 

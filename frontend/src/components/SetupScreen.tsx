@@ -23,7 +23,7 @@ interface Props {
 }
 
 const MODEL_SOURCE_PAGE =
-  "https://github.com/sundy-li/rallycut/releases/tag/model-blurball-v1";
+  "https://github.com/sundy-li/rallycut/releases/tag/model-rallyball-s1617";
 
 export function SetupScreen({
   state,
@@ -272,10 +272,10 @@ export function SetupScreen({
             {modelMissing && onImportModel && (
               <div className="setup-model-import">
                 <p>
-                  已自动依次尝试项目 Release 镜像（含国内加速节点）和 BlurBall
-                  作者的官方源，并续传。都无法连接时，可在能访问的网络或设备上从{" "}
+                  已自动依次尝试国内加速节点和项目
+                  Release，并续传。都无法连接时，可在能访问的网络或设备上从{" "}
                   <code>{MODEL_SOURCE_PAGE}</code> 下载{" "}
-                  <code>blurball_best</code>
+                  <code>rallyball-s1617.pth</code>
                   ，或向已安装的同事拷贝，再从本地导入；导入同样校验文件大小与
                   SHA-256，不会移动原文件。
                 </p>

@@ -1,4 +1,4 @@
-//! Core ML bridge for local, converted BlurBall packages.
+//! Core ML bridge for local, converted RallyBall packages.
 use anyhow::{ensure, Context, Result};
 use std::{
     ffi::{c_char, c_void, CString},

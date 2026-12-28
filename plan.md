@@ -111,7 +111,7 @@ rallycut/
   "job_id": "job-001",
   "video_path": "/local/match.mp4",
   "config": {
-    "detector": "blurball",
+    "detector": "rallyball-s1617",
     "stride": 3,
     "refine_stride": 1
   }

@@ -153,7 +153,7 @@ func TestPlanSkipsSourceWithoutRallies(t *testing.T) {
 }
 
 func TestParseSegmentsAndProjectFiles(t *testing.T) {
-	segments := `{"schema_version":1,"kind":"rallycut.segments","model":"blurball-pretrained-v1",
+	segments := `{"schema_version":1,"kind":"rallycut.segments","model":"rallyball-s1617",
 	 "source":{"path":"/videos/a.mp4","name":"a.mp4","fingerprint":"fp","duration":60},
 	 "segments":[{"id":"visual-00001","start":1,"end":5,"duration":4,"start_timecode":"x","selected":true,"confidence":0.5,"score":10}]}`
 	p, kind, err := Parse([]byte(segments))

@@ -43,7 +43,7 @@ def environment():
             home=legacy  # keep the prepared runtime and weights; no re-download
     venv=home/'runtimes'/data['digest'][:16]/'venv'
     python=Path(os.environ.get('RALLYCUT_SKILL_PYTHON',str(venv/('Scripts/python.exe' if os.name=='nt' else 'bin/python')))).expanduser().absolute()
-    weights=Path(os.environ.get('RALLYCUT_MODEL_PATH',str(home/'models/blurball_best.pth'))).expanduser().absolute()
+    weights=Path(os.environ.get('RALLYCUT_MODEL_PATH',str(home/'models/rallyball-s1617.pth'))).expanduser().absolute()
     return home,venv,python,weights,data['digest']
 
 
@@ -88,7 +88,7 @@ def main():
         if args.command=='setup':
             setup=argparse.ArgumentParser(description='Explicit dependency preparation; video is never uploaded')
             setup.add_argument('--with-decoder',action='store_true',help='install optional experimental PyAV/VideoToolbox decoder; not enabled automatically')
-            setup.add_argument('--download-model',action='store_true',help='explicitly download official weights; redistribution license remains unconfirmed')
+            setup.add_argument('--download-model',action='store_true',help='explicitly download the pinned RallyBall S1617 weights (about 1 MB)')
             options=setup.parse_args(remaining)
             uv=shutil.which('uv')
             if not uv:
@@ -106,7 +106,7 @@ def main():
             if options.download_model:
                 subprocess.run([str(python),str(RUNTIME/'download_model.py'),'--output',str(weights)],check=True,stdout=sys.stderr)
             emit({'status':'prepared','python':str(python),'weights':str(weights),'weights_present':weights.is_file(),
-                  'runtime_digest':digest,'next':'doctor','weight_redistribution_license':'unconfirmed'})
+                  'runtime_digest':digest,'next':'doctor'})
             return 0
         if '--help' in remaining or '-h' in remaining:
             return subprocess.call([sys.executable,str(RUNTIME/'headless.py'),args.command,'--help'])

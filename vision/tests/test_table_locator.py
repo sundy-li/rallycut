@@ -103,7 +103,7 @@ class TableLocatorTests(unittest.TestCase):
         seen=[]
         calibration={'bounds':(315,214,706,298),'method':'unit-test','observations':3,'last_evidence':8,
                      'search_seconds':600,'sampled_frames':9,'elapsed_seconds':.2,'strategy':'seek_sparse'}
-        with mock.patch.object(neural_analysis,'BlurBallDetector',Detector),mock.patch('table_locator.calibrate',return_value=calibration),mock.patch.object(cv2,'VideoCapture',return_value=capture):
+        with mock.patch.object(neural_analysis,'RallyBallDetector',Detector),mock.patch('table_locator.calibrate',return_value=calibration),mock.patch.object(cv2,'VideoCapture',return_value=capture):
             result=neural_analysis.analyze('unit-fixture',.24,lambda *_:None,table_mode='precalibrate',
                                            frame_callback=lambda frame,*_:seen.append(frame['frame_index']))
         self.assertEqual(seen,[0,1,2,3,4,5])
@@ -132,7 +132,7 @@ class TableLocatorTests(unittest.TestCase):
                      'search_seconds':.55,'sampled_frames':3,'elapsed_seconds':.2,'strategy':'seek_sparse'}
         for pipeline in (True,False):
             capture=Capture();seen=[]
-            with mock.patch.object(neural_analysis,'BlurBallDetector',Detector),mock.patch('table_locator.calibrate',side_effect=AssertionError('default must not pre-calibrate')),mock.patch.object(cv2,'VideoCapture',return_value=capture):
+            with mock.patch.object(neural_analysis,'RallyBallDetector',Detector),mock.patch('table_locator.calibrate',side_effect=AssertionError('default must not pre-calibrate')),mock.patch.object(cv2,'VideoCapture',return_value=capture):
                 result=neural_analysis.analyze('unit-fixture',.55,lambda *_:None,batch_size=1,pipeline=pipeline,
                     frame_callback=lambda frame,*_:seen.append((frame['frame_index'],frame['t'])))
             self.assertEqual([index for index,_ in seen],[0,1,3,4,5,6])

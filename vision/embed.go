@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 )
 
-// Weights are deliberately NOT embedded. Keep upstream MIT notices with code.
+// Weights are deliberately NOT embedded.
 //
-//go:embed worker.py visual.py native_geometry.py audio_features.py backends.py coreml_model.py coreml_process.py pretrained.py neural_analysis.py inference_pipeline.py performance.py video_decode.py table_locator.py table_jump.py shot_boundary.py rally_state.py rally_activity.py rally_transits.py rally_serves.py play_area.py net_geometry.py detection_cache.py vendor/blurball/network.py vendor/blurball/config.json vendor/blurball/LICENSE.md vendor/blurball/HRNET-LICENSE vendor/blurball/NOTICE.md
+//go:embed worker.py visual.py native_geometry.py audio_features.py backends.py coreml_model.py coreml_process.py pretrained.py neural_analysis.py inference_pipeline.py performance.py video_decode.py table_locator.py table_jump.py shot_boundary.py rally_state.py rally_activity.py rally_transits.py rally_serves.py play_area.py net_geometry.py detection_cache.py rallyball_net.py hotspots.py
 var files embed.FS
 
 // Requirements are installed into the app-managed runtime on first launch.

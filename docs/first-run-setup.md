@@ -1,6 +1,6 @@
 # 首次启动：检测、确认与环境准备
 
-> 当前默认桌面构建使用 Rust 引擎和自研 RallyBall S1617 Core ML 模型（模型位于数据目录 `RallyCut-RallyBall-S1617/models/`），不再使用 BlurBall 或 Python 分析环境；启动只检查 FFmpeg／FFprobe 与本地模型前向。下文保留为旧版 Python／BlurBall 准备流程的历史参考。
+> 当前默认桌面构建使用 Rust 引擎和自研 RallyBall S1617 Core ML 模型（模型位于数据目录 `RallyCut-RallyBall-S1617/models/`），不再使用 Python 分析环境；启动只检查 FFmpeg／FFprobe 与本地模型前向。下文保留为旧版 Python 准备流程的历史参考。
 
 本页记录最初的逐项下载／venv 方案，Mac 仍沿用此路径。Windows 新测试版已改为预制 CPU 环境包，详见 [预制环境、续传与回滚](runtime-bundles.md) 和 [Windows 测试说明](windows-preview.zh-CN.md)。网站默认版本统一为 `v0.1.0-alpha.5`，安装步骤以最新版用户指南为准。下面的旧 DirectML、pip、目录布局说明不代表新的 Windows 预制包。
 
@@ -56,21 +56,21 @@ OpenCV 固定 4.11.0.86。不支持的系统／架构会明确失败，不安装
 - 状态带单调递增 `revision`，前端忽略迟到的旧状态，防止旧的 `running` 响应覆盖已完成状态。
 - 下载源不可达时仍会失败；自动准备不等于内置国内镜像、断网安装或有速度保证。下载服务可能记录访问日志。
 - 模型权重的下载源（`backend/setup/resume.go` `downloadFromSources`，Python 侧 `vision/download_model.py` 同口径）：
-  - 顺序：`RALLYCUT_MODEL_MIRRORS`（逗号 / 空白分隔的 http(s) 地址，开发 / CI / skill 用；Finder 启动的桌面版读不到 shell 环境变量）→ 清单 `weights_mirrors` 按序 → 官方 `weights_url`（Nextcloud WebDAV）兜底。`weights_mirrors` 当前为：维护者批准的 GitHub Release `model-blurball-v1` 镜像，经国内 GitHub 加速节点 `edgeone.gh-proxy.com`、`ghfast.top`，GitHub 直链，再经 `hk.gh-proxy.com`、`gh-proxy.org`、`ghfile.geekertao.top`；最后是官方 Nextcloud 的分享下载入口（同一主机）。
-  - 加速节点是第三方免费服务，会失效或限流，内容由固定 SHA-256 把关，不被信任。本次（2026-11，本机经代理与直连）实测上述 6 个 GitHub 来源都下载成功且哈希一致；`ghproxy.net`、`gh.dpik.top` 可用但 16–20 秒偏慢未收录；`gh.llkk.cc`（522）、`gh.ddlc.top`（429）、`ghps.cc`（403）、`ghproxy.cc`（证书不符）、`github.moeyy.xyz`、`hub.gitmirror.com`、`gh.xmly.dev`、`github.tbedu.top`（握手断开）、`ghproxy.homeboyc.cn`（403）不可用。官方 Nextcloud 两个入口均 `EOF`。维护时用 `RALLYCUT_MODEL_SOURCES_E2E=1 go test ./backend/setup -run TestRealWeightSources -v` 逐个探测，再同步清单与 `download_model.WEIGHTS_MIRRORS`。
+  - 顺序：`RALLYCUT_MODEL_MIRRORS`（逗号 / 空白分隔的 http(s) 地址，开发 / CI / skill 用；Finder 启动的桌面版读不到 shell 环境变量）→ 清单 `weights_mirrors` 按序 → `weights_url`（GitHub Release `model-rallyball-s1617` 直链）兜底。`weights_mirrors` 为同一文件的国内 GitHub 加速节点：`edgeone.gh-proxy.com`、`ghfast.top`、`hk.gh-proxy.com`、`gh-proxy.org`、`ghfile.geekertao.top`。
+  - 加速节点是第三方免费服务，会失效或限流，内容由固定 SHA-256 把关，不被信任。2026-12-28 实测新文件：直链、`edgeone.gh-proxy.com`、`hk.gh-proxy.com`、`gh-proxy.org`、`ghfile.geekertao.top` 下载成功且哈希一致，`ghfast.top` 握手断开；Release 刚发布时部分节点会短暂返回 404。2026-11 用旧文件实测时，`ghproxy.net`、`gh.dpik.top` 可用但 16–20 秒偏慢未收录；`gh.llkk.cc`（522）、`gh.ddlc.top`（429）、`ghps.cc`（403）、`ghproxy.cc`（证书不符）、`github.moeyy.xyz`、`hub.gitmirror.com`、`gh.xmly.dev`、`github.tbedu.top`（握手断开）、`ghproxy.homeboyc.cn`（403）不可用。维护时用 `RALLYCUT_MODEL_SOURCES_E2E=1 go test ./backend/setup -run TestRealWeightSources -v` 逐个探测，再同步清单与 `download_model.WEIGHTS_MIRRORS`。
   - 每轮依次尝试所有可用来源，共 4 轮，轮间退避 1 / 2 / 4 秒。连接 15 秒、TLS 握手 15 秒、响应头 30 秒超时；正文 30 秒无数据视为卡住并换源。`.part` 跨来源、跨重启续传，`Content-Range` 必须与固定大小吻合。
   - 返回 404 / 403 等永久错误、错误 `Content-Range`、压缩编码、超长内容，或单独完整提供却哈希不符的来源，本次不再重试；408 / 429 / 5xx / 网络错误继续轮换。错误信息按主机列出每个来源的最后原因，不含路径和查询参数。
   - 任何来源都必须提供与固定大小和 SHA-256 完全一致的文件，来源本身不被信任。
   - 加速节点或代理常在出错时返回 HTTP 200 的网页：`Content-Length` 与剩余大小不符、`Content-Type: text/html`、或正文提前干净结束的来源，本次不再重试，且不会截断其他来源已下载的 `.part`。
-  - 镜像许可：权重独立再分发许可未明确（见 [licenses.md](licenses.md)）。维护者决定只在独立的 Release `model-blurball-v1`（预发布、非 latest、不触发应用发布工作流）原样提供 `blurball_best` 与 `.sha256`，附来源、论文和移除承诺；不编进二进制 / 安装包 / skill / Git，`release.yml` 的权重拦截保持不变。作者反对时删除该 Release 与清单项即可。
-- 所有来源都不可达时（例如官方服务器整体超时、本地代理握手 `EOF`），准备页在模型未就绪时提供 **“从本地文件导入模型”**：选择框默认打开“下载”文件夹；后端只读源文件，按固定大小与 SHA-256 校验写入的字节，通过才原子替换 `models/weights/blurball_best.pth`，随后重新检测（不联网）。文件名不参与判断；准备 / 检测进行中拒绝导入。实现见 `backend/setup/import.go` 与 `App.ImportModelWeights`。
+  - 权重只放在独立的 Release `model-rallyball-s1617`（预发布、非 latest、不触发应用发布工作流），不编进 skill / Git，`release.yml` 的权重拦截保持不变。训练数据来源与许可见 [licenses.md](licenses.md)。
+- 所有来源都不可达时，准备页在模型未就绪时提供 **“从本地文件导入模型”**：选择框默认打开“下载”文件夹；后端只读源文件，按固定大小与 SHA-256 校验写入的字节，通过才原子替换 `models/weights/rallyball-s1617.pth`，随后重新检测（不联网）。文件名不参与判断；准备 / 检测进行中拒绝导入。实现见 `backend/setup/import.go` 与 `App.ImportModelWeights`。
 - 清单内容参与 readiness 记录的键，修改 `models/manifest.json` 后首次启动会完整检测一次。
 
 ## Apple silicon：本机 Core ML 加速模型
 
 - macOS arm64 的推理依赖额外安装 `coremltools==9.0`（`vision/requirements-coreml.txt`，约 10 MB 连同依赖）；Intel Mac 与 Windows 不装。
-- 权重就绪后，准备流程运行 `coreml_model.py convert`：在本机把已校验的权重转换为 FP16 `models/derived/BlurBall.mlpackage`，与 torch 在固定输入上对照（最大差 ≤0.01、相关 ≥0.999，实测 0.0002 / 0.99999），通过后才写 sidecar `BlurBall.mlpackage.json`。约 1 分钟，不联网；它是权重的派生物，不随安装包、skill 或 Git 分发。
-- `backends.py` 只使用 sidecar 中转换器版本与权重 SHA-256 都匹配的包；否则继续 torch MPS FP32。转换失败写 `BlurBall.mlpackage.failed.json` 并记日志，不阻止进入软件，同一转换器版本不重复尝试。
+- 权重就绪后，准备流程运行 `coreml_model.py convert`：在本机把已校验的权重转换为 FP16 `models/derived/RallyBall-S1617.mlpackage`，与 torch 在固定输入上对照（最大差 ≤0.01、相关 ≥0.999，实测 0.0018 / 0.999998），通过后才写 sidecar `RallyBall-S1617.mlpackage.json`。约 1 分钟，不联网；它是权重的派生物，不随安装包、skill 或 Git 分发。
+- `backends.py` 只使用 sidecar 中转换器版本与权重 SHA-256 都匹配的包；否则继续 torch MPS FP32。转换失败写 `RallyBall-S1617.mlpackage.failed.json` 并记日志，不阻止进入软件，同一转换器版本不重复尝试。
 - 已安装旧版的 Mac 首次打开新版时，检测会提示缺少 `coremltools` / 加速模型，需要点一次“开始准备环境”（只装这一个包并本机转换，其余组件复用）。
 - 分析缓存键包含后端身份（`analysis.BackendIdentity`：sidecar 内容、`RALLYCUT_RUNTIME` 等覆盖），Core ML 与 MPS 的结果不会互相复用。
 

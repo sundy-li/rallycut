@@ -48,6 +48,7 @@ public final class Smoke {
                     continue;
                 }
                 double seconds = (System.nanoTime() - start) / 1e9;
+                java.nio.file.Files.write(new java.io.File(dir + "result.json").toPath(), output);
                 byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(output);
                 System.out.println("seconds=" + seconds + " result=" + new java.math.BigInteger(1, digest).toString(16));
                 JSONObject result = new JSONObject(new String(output, StandardCharsets.UTF_8));

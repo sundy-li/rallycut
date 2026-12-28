@@ -1,5 +1,7 @@
 # 处理 FPS、预处理优化与 VideoToolbox A/B
 
+> 2026-12-28 起各端统一使用 RallyBall S1617。此前条目如未注明 S1617，均为旧的 BlurBall 模型实测，不代表当前速度。
+
 ## 优化日志（新到旧，每项与代码同一提交）
 
 统一微测：M5 Max，默认 demo 前 120 帧，Core ML 子进程，先依次对前 4/1/2/3/6/7 个窗口取热图哈希，再循环 10 批完整输入，每轮 30 批、5 轮取 FPS 中位数。只计 `predict_heatmaps`，不代表整片速度。下方历史回放不适用于新源码，L0 需重建。
@@ -271,7 +273,7 @@ M5 Max，`.venv/bin/python scripts/benchmark_heatmaps.py --video site/public/med
 
 ### 18 Rust 独立取峰（基线 `b1fc4e2`）
 
-M5 Max，`cargo build --manifest-path engine/Cargo.toml --release --locked --bin peaks` 后运行 `.venv/bin/python scripts/benchmark_peaks.py "$VIDEO"`。每片前 120 帧，10 个满批；同一 Core ML 输出，Python `BlurBallDetector.peaks` → Rust 八邻域，计取峰到有序坐标，不含传输、模型及解码。单轮短微测，不外推整片。
+M5 Max，`cargo build --manifest-path engine/Cargo.toml --release --locked --bin peaks` 后运行 `.venv/bin/python scripts/benchmark_peaks.py "$VIDEO"`。每片前 120 帧，10 个满批；同一 Core ML 输出，Python `RallyBallDetector.peaks` → Rust 八邻域，计取峰到有序坐标，不含传输、模型及解码。单轮短微测，不外推整片。
 
 |样本|耗时 ms|节省|FPS|增量|
 |---|---:|---:|---:|---:|
@@ -344,7 +346,7 @@ M5 Max，16 解码线程、4 转换线程，哈希另跑。`0041` 前 1/10 的 4
 
 ### 2026-12-16 · 11 Rust RGB CHW 连续输入（实验引擎）
 
-基于 `c32f429`，复用三个通道的连续 uint8 缓冲。`.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --threads 16 --workers 4 --chw`，另加 `--fraction 1/5`，分别追加 `--audit` 与 `BlurBallDetector.prepare_frame` 的连续化输出比较。M5 Max，`0041` 前 4,394 / 8,788 帧哈希全部一致，PTS 偏差 <1 µs。
+基于 `c32f429`，复用三个通道的连续 uint8 缓冲。`.venv/bin/python scripts/benchmark_rust.py --video "$VIDEO" --threads 16 --workers 4 --chw`，另加 `--fraction 1/5`，分别追加 `--audit` 与 `RallyBallDetector.prepare_frame` 的连续化输出比较。M5 Max，`0041` 前 4,394 / 8,788 帧哈希全部一致，PTS 偏差 <1 µs。
 
 从解码到单帧连续 RGB CHW，各单次：1/10 Python 163.39 vs Rust 608.11 FPS；1/5 Python 50.527 s / 173.93 FPS vs Rust 13.574 s / 647.40 FPS，累计 CPU 127.57 vs 158.23 s。Rust 仿射累计 11.127 s，通道排列仅 0.109 s，优先优化前者。未含切镜、组窗、归一化或模型执行；与 10 的输出口径不同。
 
@@ -437,7 +439,7 @@ Core ML 模块 6 项测试通过。`0043` 新鲜 Core ML 推理重建 L0，重�
 
 原实现用最后一个窗口覆盖整个 2/3 窗尾批；改为只补空位。模拟恒等模型验证 1–8 窗顺序。真实同片 1/4 窗热图不变，2/3/6/7 按预期变化。完整批 599.8 → 594.0 FPS，只作纠错，不计提速。基准提交 `ba700e9`。
 
-## 可复用的 BlurBall 基准（M5 Max，macOS 26.6）
+## 可复用的检测基准（旧模型数据，M5 Max，macOS 26.6）
 
 ```bash
 .venv/bin/python scripts/benchmark_detector.py --repeats 5 > /tmp/detector.json
