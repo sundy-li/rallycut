@@ -38,6 +38,19 @@ JNIEXPORT jlong JNICALL FN(open)(JNIEnv *e,jclass cls,jbyteArray library,jbyteAr
     v->session=rc_session_new();
     return (jlong)(intptr_t)v;
 }
+JNIEXPORT jint JNICALL FN(tableBounds)(JNIEnv *e,jclass cls,jlong handle,jdoubleArray bounds){
+    Video *v=(Video*)(intptr_t)handle;
+    if (!v) return -1;
+    if (!bounds) return rc_session_table_bounds(v->session,NULL,0);
+    jsize n=(*e)->GetArrayLength(e,bounds);
+    if (n!=0 && n!=4) return -1;
+    jdouble b[4]={0,0,0,0};
+    if (n>0) {
+        (*e)->GetDoubleArrayRegion(e,bounds,0,n,b);
+        if ((*e)->ExceptionCheck(e)) return -1;
+    }
+    return rc_session_table_bounds(v->session,b,(size_t)n);
+}
 JNIEXPORT jint JNICALL FN(frame)(JNIEnv *e,jclass cls,jlong handle,jdouble pts,jint w,jint h,
         jint left,jint top,jint color,jobject y,jint ys,jint yp,jobject u,jint us,jint up,jobject cr,jint vs,jint vp){
     Video *v=(Video*)(intptr_t)handle;

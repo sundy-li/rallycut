@@ -12,7 +12,6 @@ import (
 	"rallycut/backend/media"
 	"rallycut/backend/project"
 	"rallycut/backend/storage"
-	"rallycut/vision"
 	"time"
 )
 
@@ -20,7 +19,6 @@ func run() error {
 	input := flag.String("input", "", "source video (read only)")
 	output := flag.String("output", "", "analysis JSON output (required)")
 	projectFile := flag.String("project", "", "optional new *-rallycut.json project")
-	detector := flag.String("detector", analysis.Model, "detector: rallyball-s1617 (default), classical-av-v1 (explicit comparison)")
 	flag.Parse()
 	if *input == "" || *output == "" {
 		return fmt.Errorf("usage: analyze -input match.mp4 -output /tmp/analysis.json [-project /tmp/20261024-152433-rallycut.json]")
@@ -50,16 +48,7 @@ func run() error {
 			return err
 		}
 	}
-	dir, err := os.MkdirTemp("", "rallycut-worker-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	worker, err := vision.Install(dir)
-	if err != nil {
-		return err
-	}
-	result, err := analysis.RunWithModel(ctx, analysis.Python(""), worker, v, *detector, func(p float64, msg string) { fmt.Fprintf(os.Stderr, "%5.1f%% %s\n", p*100, msg) })
+	result, err := analysis.Run(ctx, v, func(p float64, msg string) { fmt.Fprintf(os.Stderr, "%5.1f%% %s\n", p*100, msg) })
 	if err != nil {
 		return err
 	}

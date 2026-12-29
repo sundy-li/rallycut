@@ -24,11 +24,44 @@ export const SETUP_STEPS: SetupStep[] = [
   { id: "verify", label: "模型加载与运行自检" },
 ];
 
+export const NATIVE_SETUP_STEPS: SetupStep[] = [
+  { id: "media", label: "视频处理工具（FFmpeg / FFprobe）" },
+  { id: "model", label: "模型权重与本机 Core ML 加速包" },
+  { id: "verify", label: "模型加载与运行自检" },
+];
+
 export type SetupStepStatus = "done" | "active" | "pending" | "failed";
 
 export function setupSteps(
   state: SetupState,
 ): (SetupStep & { status: SetupStepStatus })[] {
+  if (state.runtime_mode === "native") {
+    const step =
+      state.step === "python" || state.step === "packages"
+        ? "model"
+        : state.step;
+    const ready = (id: string) =>
+      state.checks?.some((check) => check.id === id && check.ready) === true;
+    if (state.state === "ready") {
+      return NATIVE_SETUP_STEPS.map((item) => ({ ...item, status: "done" }));
+    }
+    const current = NATIVE_SETUP_STEPS.findIndex((item) => item.id === step);
+    return NATIVE_SETUP_STEPS.map((item, index) => {
+      if (state.state === "failed" && index === current) {
+        return { ...item, status: "failed" };
+      }
+      if (state.state === "running" && index === current) {
+        return { ...item, status: "active" };
+      }
+      if (
+        ready(item.id) ||
+        (state.state === "running" && current >= 0 && index < current)
+      ) {
+        return { ...item, status: "done" };
+      }
+      return { ...item, status: "pending" };
+    });
+  }
   if (state.runtime_mode === "installed") {
     const ready = (id: string) =>
       state.checks?.some((check) => check.id === id && check.ready) ||

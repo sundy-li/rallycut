@@ -208,7 +208,7 @@ func (p *Provisioner) Boot(ctx context.Context) {
 	}
 	python, ok := p.cachedReadiness()
 	if ok {
-		p.state = State{State: "ready", Step: "ready", Progress: 1, Message: "运行环境已就绪", Platform: platformName(), Python: python, Checks: []CheckItem{{ID: "python", Ready: true}, {ID: "media", Ready: true}, {ID: "packages", Ready: true}, {ID: "model", Ready: true}, {ID: "verify", Ready: true}}}
+		p.state = State{State: "ready", Step: "ready", Progress: 1, Message: "运行环境已就绪", Platform: platformName(), Python: python, Checks: []CheckItem{{ID: "media", Ready: true}, {ID: "model", Ready: true}, {ID: "verify", Ready: true}}}
 		state := p.snapshotLocked()
 		p.mu.Unlock()
 		p.emit(state)

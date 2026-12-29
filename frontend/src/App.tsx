@@ -116,6 +116,7 @@ import {
 } from "./components/ProcessingStats";
 import { liveOverlay, mergeOverlay } from "./lib/stream";
 import { clampedBoundary, markedRange } from "./lib/marks";
+import { previewSrc, projectFromApi } from "./lib/preview";
 import type { OverlayStream } from "./lib/stream";
 import { SetupScreen } from "./components/SetupScreen";
 import { mergeSetup } from "./lib/setup";
@@ -302,15 +303,19 @@ export default function App() {
   }, [job?.status]);
 
   const liveStream = liveOverlay(overlayStream, job);
+  const analyzingNow =
+    (job?.status === "running" || job?.status === "cancelling") &&
+    job?.kind === "analysis";
+  // Partial live detections are disconnected fragments from a moving playhead;
+  // drawing them over a still frame produces meaningless scribbles. Show the
+  // scan/progress animation during analysis and only render full tracks once
+  // the result is committed to the project.
   const overlayTracks = useMemo(
     () =>
-      (liveStream
-        ? liveStream.tracks
-        : job?.status === "running" && job.kind === "analysis"
-          ? []
-          : (p?.tracks ?? [])
-      ).filter((track) => !track.off_play),
-    [liveStream, job?.status, job?.kind, p?.tracks],
+      (analyzingNow ? [] : (p?.tracks ?? [])).filter(
+        (track) => !track.off_play,
+      ),
+    [analyzingNow, p?.tracks],
   );
   // A broadcast cut can switch the calibrated table box; pick the segment that
   // covers the moment being played back.
@@ -328,14 +333,12 @@ export default function App() {
     return p?.analysis?.table_bounds;
   };
   // A user-marked table is the one the next analysis uses, so it wins after a run.
-  const manualTable = validTableBounds(p?.video.table) ? p?.video.table : undefined;
-  const overlayBounds = liveStream
-    ? playhead >= (liveStream.tableStart ?? 0)
-      ? liveStream.table
-      : undefined
-    : job?.status === "running" && job.kind === "analysis"
-      ? undefined
-      : (manualTable ?? tableBoundsAt(playhead));
+  const manualTable = validTableBounds(p?.video?.table) ? p?.video?.table : undefined;
+  const overlayBounds = analyzingNow
+    ? undefined
+    : (manualTable ?? tableBoundsAt(playhead));
+  const analysisPosition =
+    liveStream?.seconds ?? job?.processed_seconds;
   const canShowTracks = overlayTracks.length > 0;
   const canShowTable = validTableBounds(overlayBounds);
   const active = rallies.find((r) => r.id === focused);
@@ -343,11 +346,11 @@ export default function App() {
   const analyzing = running && job?.kind === "analysis";
   const disabled = pending || running;
   const selected = rallies.filter((r) => r.selected);
-  const duration = p?.video.duration ?? 0;
+  const duration = p?.video?.duration ?? 0;
   const overlapMode: OverlapMode = p?.export_settings?.overlap ?? "merge";
   const clipSpans = useMemo(
     () =>
-      p ? exportSpans(rallies, p.rules, p.video.duration, overlapMode) : [],
+      p?.video ? exportSpans(rallies, p.rules, p.video.duration, overlapMode) : [],
     [p, rallies, overlapMode],
   );
   const exportDuration = clipSpans.reduce((n, s) => n + s.end - s.start, 0);
@@ -1133,7 +1136,7 @@ export default function App() {
   const selectSource = async (id: string) => {
     if (!p || id === p.active_source_id) return;
     try {
-      const next = await api().SelectSource(id);
+      const next = projectFromApi(await api().SelectSource(id));
       setState((prev) => (prev ? { ...prev, project: next } : prev));
       setPlayhead(0);
       setVideoError(false);
@@ -1148,7 +1151,7 @@ export default function App() {
   } | null>(null);
   const deleteSource = async (id: string) => {
     try {
-      const next = await api().RemoveSource(id);
+      const next = projectFromApi(await api().RemoveSource(id));
       setState((prev) => (prev ? { ...prev, project: next } : prev));
       setPlayhead(0);
       setVideoError(false);
@@ -1171,7 +1174,7 @@ export default function App() {
   };
   const reorderSources = async (ids: string[]) => {
     try {
-      const next = await api().ReorderSources(ids);
+      const next = projectFromApi(await api().ReorderSources(ids));
       setState((prev) => (prev ? { ...prev, project: next } : prev));
     } catch (e) {
       setError(String(e));
@@ -1187,7 +1190,7 @@ export default function App() {
     }
     setQueueLeft(analysisQueue.current.length + 1);
     try {
-      const project = await api().SelectSource(id);
+      const project = projectFromApi(await api().SelectSource(id));
       setState((prev) => (prev ? { ...prev, project } : prev));
       setJob(await api().StartAnalysis());
     } catch (e) {
@@ -2241,11 +2244,16 @@ export default function App() {
               className={`video-panel ${p ? "has-source" : ""} ${videoError ? "has-video-error" : ""}`}
               aria-label="视频预览"
             >
-              {p && !videoError ? (
+              {p && p.video?.path && !videoError ? (
                 <video
                   ref={video}
                   key={`${p.id}:${p.active_source_id ?? ""}:${previewRevision}`}
-                  src={`/media/source?project=${encodeURIComponent(p.id)}&v=${encodeURIComponent(p.active_source_id ?? "")}&preview=${previewRevision}`}
+                  src={previewSrc(
+                    p.id,
+                    p.active_source_id ?? "",
+                    previewRevision,
+                    p.video.path,
+                  )}
                   preload="metadata"
                   playsInline
                   muted={videoMuted}
@@ -2273,7 +2281,13 @@ export default function App() {
                     // preload="metadata" until playback starts, so a freshly
                     // opened video showed a black box. A tiny seek makes it
                     // fetch and paint the first frame without playing.
-                    else if (event.currentTarget.currentTime === 0)
+                    // Android WebView already paints metadata frames; the extra
+                    // seek issues a Range request that intercepted streams often
+                    // fail with PIPELINE_ERROR_READ.
+                    else if (
+                      event.currentTarget.currentTime === 0 &&
+                      !/Android/i.test(navigator.userAgent)
+                    )
                       event.currentTarget.currentTime = 0.001;
                   }}
                   onTimeUpdate={(e) => {
@@ -2375,7 +2389,7 @@ export default function App() {
               )}
               {p && !videoError && markingTable && (
                 <TableMarker
-                  aspect={p.video.width / p.video.height}
+                  aspect={(p.video?.width ?? 16) / (p.video?.height || 9)}
                   onCancel={() => setMarkingTable(false)}
                   onSave={(bounds) =>
                     void run(() => api().SetTable(bounds)).then((ok) => {
@@ -2391,7 +2405,7 @@ export default function App() {
                 <TrajectoryOverlay
                   tracks={overlayTracks}
                   time={playhead}
-                  aspect={p.video.width / p.video.height}
+                  aspect={(p.video?.width ?? 16) / (p.video?.height || 9)}
                   bounds={overlayBounds}
                   method={p.model}
                   showTracks={showTracks}
@@ -2412,6 +2426,30 @@ export default function App() {
               {markHint && (
                 <div className="mark-status hint" role="status">
                   {markHint}
+                </div>
+              )}
+              {analyzing && (
+                <div className="analysis-scan" role="status" aria-live="polite">
+                  <div className="analysis-scan-sweep" />
+                  <div className="analysis-scan-content">
+                    <LoaderCircle className="spin" size={22} />
+                    <div className="analysis-scan-copy">
+                      <strong>
+                        {job?.status === "cancelling"
+                          ? "正在收尾并保留已识别的回合…"
+                          : "正在逐帧识别球与回合"}
+                      </strong>
+                      <span>
+                        {Math.round((job?.progress ?? 0) * 100)}%
+                        {analysisPosition !== undefined
+                          ? ` · 已处理 ${timecode(analysisPosition)}`
+                          : ""}
+                        {job?.candidates?.length
+                          ? ` · 已发现 ${job.candidates.length} 个候选回合`
+                          : ""}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               )}
             </section>
@@ -3129,7 +3167,7 @@ export default function App() {
                 ) : null}
                 <i />
                 MP4 · {p?.export_settings?.codec === "hevc" ? "HEVC" : "H.264"}
-                {p?.video.has_audio ? " + AAC 原片音频" : " · 无音轨"}
+                {p?.video?.has_audio ? " + AAC 原片音频" : " · 无音轨"}
                 <i />
                 {allConflicts > 0 ? (
                   <em className="overlap-chip">

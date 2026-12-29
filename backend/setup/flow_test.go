@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,17 +34,53 @@ func waitEvent(t *testing.T, events <-chan State, wanted string) State {
 		}
 	}
 }
-func TestInstalledEnvironmentOnlyRequestsMissingModel(t *testing.T) {
+
+// The shipped path is the local Rust engine: Detect only checks FFmpeg, the
+// pinned Core ML package and the engine probe; it never installs on its own.
+func TestNativeDetectionReportsModelVerificationFailure(t *testing.T) {
 	events := make(chan State, 16)
 	p := New(Options{DataDir: t.TempDir(), Emit: func(s State) { events <- s }})
 	p.inspect = func(context.Context) (string, []CheckItem) {
-		return "installed-python", []CheckItem{{ID: "python", Ready: true}, {ID: "media", Ready: true}, {ID: "packages", Ready: true}, {ID: "model", Ready: false}, {ID: "verify", Ready: false}}
+		return "", []CheckItem{{ID: "media", Ready: true}, {ID: "model", Ready: true}, {ID: "verify", Ready: false, Detail: "Rust 引擎不可用"}}
+	}
+	p.Detect(context.Background())
+	s := waitEvent(t, events, "failed")
+	p.Wait()
+	if s.Step != "verify" || s.Error != "Rust 引擎不可用" || s.Network || s.Progress >= 1 {
+		t.Fatalf("lost native verification error: %+v", s)
+	}
+	if !checkReady(s.Checks, "media") || !checkReady(s.Checks, "model") || checkReady(s.Checks, "verify") {
+		t.Fatalf("misreported native checks: %+v", s.Checks)
+	}
+}
+
+func TestNativeDetectionKeepsMissingModelRetryable(t *testing.T) {
+	events := make(chan State, 16)
+	p := New(Options{DataDir: t.TempDir(), Emit: func(s State) { events <- s }})
+	p.inspect = func(context.Context) (string, []CheckItem) {
+		return "", []CheckItem{{ID: "media", Ready: true}, {ID: "model", Ready: false, Detail: "缺少权重"}, {ID: "verify", Ready: false}}
 	}
 	p.Detect(context.Background())
 	s := waitEvent(t, events, "required")
 	p.Wait()
-	if !strings.Contains(s.Message, "约 6 MB") || !runtimeChecksReady(s.Checks) {
-		t.Fatalf("misreported installed components: %+v", s)
+	if s.State == "failed" || s.Step == "verify" || !strings.Contains(s.Message, "模型") {
+		t.Fatalf("missing model was not presented as installable state: %+v", s)
+	}
+	if _, err := os.Stat(p.runtimeDir()); !os.IsNotExist(err) {
+		t.Fatal("detection wrote runtime before consent")
+	}
+}
+func TestNativeDetectionIsReadyOnlyWhenEverythingPasses(t *testing.T) {
+	events := make(chan State, 16)
+	p := New(Options{DataDir: t.TempDir(), Emit: func(s State) { events <- s }})
+	p.inspect = func(context.Context) (string, []CheckItem) {
+		return "", []CheckItem{{ID: "media", Ready: true}, {ID: "verify", Ready: true}}
+	}
+	p.Detect(context.Background())
+	s := waitEvent(t, events, "ready")
+	p.Wait()
+	if s.Progress != 1 || s.Network || s.RuntimeMode != "native" {
+		t.Fatalf("invalid native ready state: %+v", s)
 	}
 }
 func TestInstalledModelFailureIsNotReportedAsMissingDependencies(t *testing.T) {
@@ -62,19 +97,29 @@ func TestInstalledModelFailureIsNotReportedAsMissingDependencies(t *testing.T) {
 	}
 }
 
-func TestDetectRequiresExplicitConsent(t *testing.T) {
-	events := make(chan State, 16)
+// Missing model state is fixed by explicit consent: Start provisions, then
+// reports ready only after the follow-up inspection passes.
+func TestNativeStartProvisionsAfterConsent(t *testing.T) {
+	events := make(chan State, 32)
 	p := New(Options{DataDir: t.TempDir(), Emit: func(s State) { events <- s }})
 	var installs atomic.Int32
-	p.run = func(context.Context) (string, error) { installs.Add(1); return "python", nil }
+	ready := false
+	p.run = func(context.Context) (string, error) {
+		installs.Add(1)
+		ready = true
+		return "", nil
+	}
 	p.inspect = func(context.Context) (string, []CheckItem) {
-		return "", []CheckItem{{ID: "python", Label: "Python", Ready: false}, {ID: "media", Label: "FFmpeg", Ready: true}}
+		if !ready {
+			return "", []CheckItem{{ID: "media", Label: "FFmpeg", Ready: true}, {ID: "model", Label: "模型", Ready: false, Detail: "缺少模型"}, {ID: "verify", Ready: false}}
+		}
+		return "", []CheckItem{{ID: "media", Label: "FFmpeg", Ready: true}, {ID: "model", Label: "模型", Ready: true}, {ID: "verify", Label: "Rust / Core ML", Ready: true}}
 	}
 	p.Detect(context.Background())
 	s := waitEvent(t, events, "required")
 	p.Wait()
-	if installs.Load() != 0 || s.Checks[0].Ready || !s.Checks[1].Ready {
-		t.Fatalf("detection installed or hid missing checks: %+v", s)
+	if installs.Load() != 0 || !s.Checks[0].Ready || s.Checks[1].Ready {
+		t.Fatalf("detection provisioned or hid missing checks: %+v", s)
 	}
 	if _, err := os.Stat(p.runtimeDir()); !os.IsNotExist(err) {
 		t.Fatal("detection wrote runtime before consent")
@@ -83,7 +128,7 @@ func TestDetectRequiresExplicitConsent(t *testing.T) {
 	waitEvent(t, events, "ready")
 	p.Wait()
 	if installs.Load() != 1 {
-		t.Fatal("explicit click did not install once")
+		t.Fatal("explicit consent did not run provisioning once")
 	}
 }
 func TestDetectAcceptsOnlyFullyReadyRuntime(t *testing.T) {
@@ -102,36 +147,30 @@ func TestDetectAcceptsOnlyFullyReadyRuntime(t *testing.T) {
 		t.Fatal("empty checks must fail closed")
 	}
 }
-func TestRepeatedClicksFailureAndRetry(t *testing.T) {
+
+// Repeated explicit starts while a job is running must not launch a second job.
+func TestNativeRepeatedStartsRunOnce(t *testing.T) {
 	events := make(chan State, 32)
 	p := New(Options{Emit: func(s State) { events <- s }})
-	entered := make(chan struct{})
-	release := make(chan struct{})
 	var runs atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
 	p.run = func(context.Context) (string, error) {
-		if runs.Add(1) == 1 {
-			close(entered)
-			<-release
-			return "", errors.New("network unavailable")
-		}
-		return "managed-python", nil
+		runs.Add(1)
+		started <- struct{}{}
+		<-release
+		return "", nil
 	}
-	p.Start(context.Background())
-	<-entered
 	for i := 0; i < 12; i++ {
 		p.Start(context.Background())
 	}
-	close(release)
-	failed := waitEvent(t, events, "failed")
-	p.Wait()
-	if runs.Load() != 1 || failed.Progress >= 1 || failed.Indeterminate || failed.Error == "" {
-		t.Fatalf("invalid failure state: %+v", failed)
-	}
+	<-started
 	p.Start(context.Background())
-	ready := waitEvent(t, events, "ready")
+	close(release)
+	waitEvent(t, events, "ready")
 	p.Wait()
-	if runs.Load() != 2 || ready.Error != "" || ready.Python != "managed-python" {
-		t.Fatalf("retry not ready: %+v", ready)
+	if runs.Load() != 1 || p.Status().State != "ready" || p.Status().Progress != 1 {
+		t.Fatalf("invalid start state: runs=%d %+v", runs.Load(), p.Status())
 	}
 }
 func TestStateIsClonedAndProgressIsHonest(t *testing.T) {

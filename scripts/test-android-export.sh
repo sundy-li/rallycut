@@ -10,7 +10,7 @@ fi
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 tools=$sdk/build-tools/35.0.0
 api=$sdk/platforms/android-35/android.jar
-apk=${RALLYCUT_APK:-build/release/RallyCut-trial-arm64.apk}
+apk=${RALLYCUT_APK:-build/release/RallyCut-$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null | sed 's/^v//' || echo 0.1.0)-android-arm64.apk}
 adb install --no-incremental -r "$apk"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

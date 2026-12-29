@@ -66,7 +66,8 @@ type Options struct {
 	InstalledRoot      string      // An expanded installer payload, also injectable by tests.
 }
 
-// Provisioner installs and verifies the runtime the worker needs.
+// Provisioner prepares and verifies the local Rust engine, media tools, model
+// weights and the derived Core ML package.
 type Provisioner struct {
 	options Options
 
@@ -78,6 +79,9 @@ type Provisioner struct {
 	run              func(context.Context) (string, error)
 	inspect          func(context.Context) (string, []CheckItem)
 	snapshot         func(string) (readyReceipt, error)
+	verifyModel      func(string) error
+	verifyEngine     func(context.Context, string) error
+	extractConverter func(string) (string, error)
 	noEmbeddedBundle bool // Tests exercise local builds even in pinned release CI.
 }
 
@@ -90,6 +94,8 @@ func New(options Options) *Provisioner {
 		state:   State{State: "opening", Step: "check", Message: "正在打开…", Indeterminate: true, Platform: platformName()},
 	}
 	p.run, p.inspect, p.snapshot = p.provision, p.inspectRuntime, p.readinessSnapshot
+	p.verifyModel, p.verifyEngine = analysis.VerifyCoreMLFiles, analysis.VerifyStandalone
+	p.extractConverter = vision.ExtractConverter
 	return p
 }
 
@@ -109,16 +115,9 @@ func venvPython(dir string) string {
 func (p *Provisioner) snapshotLocked() State {
 	p.revision++
 	p.state.Revision = p.revision
-	p.state.RuntimeMode = "legacy"
-	// The installed runtime directory is what users actually run; a local build
-	// without a pinned bundle catalog should still describe it as installed.
-	if analysis.Standalone() {
-		p.state.RuntimeMode = "native"
-	} else if p.expandedRoot() != "" {
-		p.state.RuntimeMode = "installed"
-	} else if p.bundleSpec() != nil {
-		p.state.RuntimeMode = "bundle"
-	}
+	// The only shipped runtime is the local Rust engine; there is no Python
+	// venv, bundle interpreter or legacy worker mode to report.
+	p.state.RuntimeMode = "native"
 	state := p.state
 	state.Checks = append([]CheckItem(nil), state.Checks...)
 	return state
@@ -132,16 +131,56 @@ func (p *Provisioner) Status() State {
 	return state
 }
 
-func (p *Provisioner) inspectRuntime(ctx context.Context) (string, []CheckItem) {
-	if analysis.Standalone() {
-		media := commandWorks(ctx, p.mediaBinary("ffmpeg"), "-version") && commandWorks(ctx, p.mediaBinary("ffprobe"), "-version")
-		verify := CheckItem{ID: "verify", Label: "Rust / Core ML 本地前向自检"}
-		if err := analysis.VerifyStandalone(ctx, p.options.DataDir); err != nil {
+func (p *Provisioner) mediaReady(ctx context.Context) bool {
+	return commandWorks(ctx, p.mediaBinary("ffmpeg"), "-version") && commandWorks(ctx, p.mediaBinary("ffprobe"), "-version")
+}
+
+func (p *Provisioner) weightsReady() bool {
+	spec, err := defaultWeights()
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(p.weightsPath())
+	if err != nil || info.Size() != spec.Bytes {
+		return false
+	}
+	digest, err := fileSHA256(p.weightsPath())
+	return err == nil && strings.EqualFold(digest, spec.SHA256)
+}
+
+func (p *Provisioner) inspectNative(ctx context.Context) (string, []CheckItem) {
+	mediaReady := p.mediaReady(ctx)
+	media := CheckItem{ID: "media", Label: "视频处理工具（FFmpeg / FFprobe）", Ready: mediaReady}
+	if !mediaReady {
+		media.Detail = "首次准备会下载固定版本的 FFmpeg 与 FFprobe，不修改全局 PATH"
+	}
+	modelCheck := CheckItem{ID: "model", Label: "RallyBall S1617 权重与本机 Core ML 加速模型"}
+	switch {
+	case !analysis.CoreMLSupported():
+		modelCheck.Detail = "当前平台不支持本机 Core ML 模型（需要 Apple Silicon）"
+	case p.verifyModel(p.options.DataDir) == nil:
+		modelCheck.Ready = true
+	case p.weightsReady():
+		modelCheck.Detail = "模型权重已校验，需要在本机生成 Core ML 加速模型（首次需准备转换工具，约 1 分钟）"
+	default:
+		modelCheck.Detail = "首次准备会下载并校验约 1 MB 权重，再在本机生成 Core ML 加速模型"
+	}
+	verify := CheckItem{ID: "verify", Label: "Rust 引擎与 Core ML 本地运行自检"}
+	if modelCheck.Ready {
+		if err := p.verifyEngine(ctx, p.options.DataDir); err != nil {
 			verify.Detail = err.Error()
 		} else {
 			verify.Ready = true
 		}
-		return "", []CheckItem{{ID: "media", Label: "视频处理工具 FFmpeg / FFprobe", Ready: media}, verify}
+	} else {
+		verify.Detail = "等待模型权重与本机 Core ML 加速模型就绪后执行自检"
+	}
+	return "", []CheckItem{media, modelCheck, verify}
+}
+
+func (p *Provisioner) inspectRuntime(ctx context.Context) (string, []CheckItem) {
+	if analysis.Standalone() {
+		return p.inspectNative(ctx)
 	}
 	python := analysis.Python(p.options.DataDir)
 	root := p.expandedRoot()
@@ -227,6 +266,20 @@ func allReady(checks []CheckItem) bool {
 	return true
 }
 
+func hasCheck(checks []CheckItem, id string) bool {
+	for _, check := range checks {
+		if check.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Native checks have media/model/verify and no Python runtime step.
+func isNativeChecks(checks []CheckItem) bool {
+	return hasCheck(checks, "model") && !hasCheck(checks, "python") && !hasCheck(checks, "packages")
+}
+
 // Detect never downloads anything. A missing dependency leaves the consent
 // screen visible until the user explicitly calls Start.
 func (p *Provisioner) Detect(ctx context.Context) {
@@ -251,26 +304,40 @@ func (p *Provisioner) Detect(ctx context.Context) {
 		p.mu.Lock()
 		p.running = false
 		p.state = State{State: "required", Step: "check", Message: "首次使用需要准备运行环境", Platform: platformName(), Checks: checks, Network: true}
-		if runtimeChecksReady(checks) && !checkReady(checks, "model") {
-			p.state.Message = "运行环境已随软件安装，仅需首次下载模型（约 6 MB）"
-			if checkDetail(checks, "model") == coreMLMissingDetail {
-				p.state.Message = "需要在本机生成一次加速模型（不联网，约 1 分钟）"
+		if isNativeChecks(checks) {
+			mediaReady, modelReady := checkReady(checks, "media"), checkReady(checks, "model")
+			switch {
+			case !mediaReady && !modelReady:
+				p.state.Message = "首次使用需要准备视频工具、下载模型并生成 Core ML 加速模型"
+			case !mediaReady:
+				p.state.Message = "需要准备视频处理工具（FFmpeg / FFprobe）"
+			case !modelReady:
+				p.state.Message = "首次使用需要下载模型并在本机生成 Core ML 加速模型"
+				if p.weightsReady() && analysis.CoreMLSupported() {
+					p.state.Message = "模型权重已就绪，需要在本机生成 Core ML 加速模型"
+				}
+			default:
+				p.state.State = "failed"
+				p.state.Step = "verify"
+				p.state.Message = "模型运行自检未通过"
+				p.state.Error = checkDetail(checks, "verify")
 				p.state.Network = false
 			}
-		}
-		if runtimeChecksReady(checks) && checkReady(checks, "model") && !checkReady(checks, "verify") {
-			p.state.State = "failed"
-			p.state.Step = "verify"
-			p.state.Message = "环境已安装，模型运行自检未通过"
-			for _, check := range checks {
-				if check.ID == "verify" {
-					p.state.Error = check.Detail
+		} else {
+			if runtimeChecksReady(checks) && !checkReady(checks, "model") {
+				p.state.Message = "运行环境已随软件安装，仅需首次下载模型（约 6 MB）"
+				if checkDetail(checks, "model") == coreMLMissingDetail {
+					p.state.Message = "需要在本机生成一次加速模型（不联网，约 1 分钟）"
+					p.state.Network = false
 				}
 			}
-			p.state.Network = false
-		}
-		if analysis.Standalone() {
-			p.state = State{State: "failed", Step: "verify", Message: "独立模式仅使用本地 Rust 引擎、已验证模型和 FFmpeg", Error: checkDetail(checks, "verify"), Checks: checks, Platform: platformName()}
+			if runtimeChecksReady(checks) && checkReady(checks, "model") && !checkReady(checks, "verify") {
+				p.state.State = "failed"
+				p.state.Step = "verify"
+				p.state.Message = "环境已安装，模型运行自检未通过"
+				p.state.Error = checkDetail(checks, "verify")
+				p.state.Network = false
+			}
 		}
 		if allReady(checks) && ctx.Err() == nil {
 			p.state = State{State: "ready", Step: "ready", Message: "运行环境已就绪", Platform: platformName(), Checks: checks, Python: python, Progress: 1}
@@ -312,20 +379,24 @@ func (p *Provisioner) emit(state State) {
 	}
 }
 
-// Start only runs after explicit consent. Repeated clicks never start a second job.
+// Start provisions only after explicit consent. Repeated clicks never start a
+// second job, and failures stay retryable.
 func (p *Provisioner) Start(parent context.Context) {
-	if analysis.Standalone() {
-		p.Detect(parent)
-		return
-	}
 	p.mu.Lock()
 	if p.running || p.state.State == "ready" {
 		p.mu.Unlock()
 		return
 	}
+	step, message := "model", "准备模型权重与本机 Core ML 加速模型…"
+	if !checkReady(p.state.Checks, "media") {
+		step, message = "media", "准备视频处理工具（FFmpeg / FFprobe）…"
+	}
+	if !checkReady(p.state.Checks, "model") && checkReady(p.state.Checks, "media") && p.weightsReady() {
+		message = "生成本机 Core ML 加速模型…"
+	}
 	p.running = true
 	p.invalidateReceipt()
-	p.state = State{State: "running", Step: "python", Platform: platformName(), Checks: p.state.Checks, Progress: 0.02, Message: "准备 Python 运行时…", Network: true}
+	p.state = State{State: "running", Step: step, Platform: platformName(), Checks: p.state.Checks, Progress: 0.02, Message: message, Network: true}
 	state := p.snapshotLocked()
 	p.wg.Add(1)
 	p.mu.Unlock()
@@ -363,45 +434,83 @@ func (p *Provisioner) Start(parent context.Context) {
 	}()
 }
 
+// provision prepares the shipped native runtime: media tools, verified weights
+// and the local Core ML package. Python is used only as a one-time model
+// converter, never as the analysis runtime.
 func (p *Provisioner) provision(ctx context.Context) (string, error) {
-	// Local builds may deliberately reuse an expanded installed environment
-	// without embedding an archive catalog. Never fall through to venv/pip.
-	if root := p.expandedRoot(); root != "" {
-		if err := p.verifyRuntime(ctx, root, p.bundleSpec()); err != nil {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	p.update(0.02, "media", "检查视频处理工具…", "")
+	if !p.mediaReady(ctx) {
+		target, err := p.target()
+		if err != nil {
 			return "", err
 		}
-		return filepath.Join(root, "python", "python.exe"), nil
+		if err := p.ensureMedia(ctx, target); err != nil {
+			return "", fmt.Errorf("准备视频处理工具失败：%w", err)
+		}
+		if !p.mediaReady(ctx) {
+			return "", errors.New("FFmpeg / FFprobe 下载后仍不可用")
+		}
 	}
-	if spec := p.bundleSpec(); spec != nil {
-		return p.provisionBundle(ctx, *spec)
-	}
-	target, err := p.target()
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	base, err := p.ensurePython(ctx, target)
-	if err != nil {
-		return "", err
-	}
-	p.update(0.16, "python", "创建应用专用 Python 环境…", "")
-	if err := p.ensureVenv(ctx, base); err != nil {
-		return "", err
-	}
-	python := venvPython(p.venvDir())
-	if err := p.ensureMedia(ctx, target); err != nil {
-		return "", fmt.Errorf("准备视频处理工具失败：%w", err)
-	}
-	if err := p.installPackages(ctx, python); err != nil {
-		return "", fmt.Errorf("安装视觉依赖失败：%w", err)
-	}
-	if err := p.ensureWeights(ctx); err != nil {
+	if err := p.ensureWeightsProgress(ctx, 0.25, 0.38); err != nil {
 		return "", fmt.Errorf("下载模型权重失败：%w", err)
 	}
-	p.ensureCoreML(ctx, python, "")
-	p.update(0.96, "verify", "检查视频工具、依赖与模型…", "只有全部通过才会进入剪辑界面")
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if p.verifyModel(p.options.DataDir) != nil {
+		if !analysis.CoreMLSupported() {
+			return "", errors.New("当前平台不支持本机 Core ML 模型（需要 Apple Silicon）")
+		}
+		target, err := p.target()
+		if err != nil {
+			return "", err
+		}
+		p.update(0.40, "model", "准备本机模型转换工具…", "仅首次需要，只写入 RallyCut 专用目录")
+		base, err := p.ensurePython(ctx, target)
+		if err != nil {
+			return "", err
+		}
+		p.update(0.42, "model", "创建模型转换环境…", "")
+		if err := p.ensureVenv(ctx, base); err != nil {
+			return "", err
+		}
+		python := venvPython(p.venvDir())
+		if !commandWorks(ctx, python, "-I", "-c", "import torch, numpy, coremltools") {
+			if err := p.installPackages(ctx, python); err != nil {
+				return "", fmt.Errorf("准备模型转换依赖失败：%w", err)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		script, err := p.extractConverter(filepath.Join(p.runtimeDir(), "converter"))
+		if err != nil {
+			return "", fmt.Errorf("释放模型转换脚本失败：%w", err)
+		}
+		p.update(0.86, "model", "生成本机 Core ML 加速模型…", "只在本机转换已校验权重并对照 PyTorch 校验，不联网")
+		p.setIndeterminate(true)
+		err = analysis.ConvertCoreML(ctx, python, script, p.options.DataDir)
+		p.setIndeterminate(false)
+		if err != nil {
+			return "", err
+		}
+		if err := p.verifyModel(p.options.DataDir); err != nil {
+			return "", err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	p.update(0.96, "verify", "执行模型加载与本地前向自检…", "只有全部通过才会进入剪辑界面")
 	p.setIndeterminate(true)
 	defer p.setIndeterminate(false)
-	verifiedPython, checks := p.inspect(ctx)
+	_, checks := p.inspect(ctx)
 	p.mu.Lock()
 	p.state.Checks = checks
 	p.mu.Unlock()
@@ -414,7 +523,7 @@ func (p *Provisioner) provision(ctx context.Context) (string, error) {
 		}
 		return "", fmt.Errorf("环境自检未通过：%s，请重试或联系维护者", strings.Join(missing, "、"))
 	}
-	return verifiedPython, ctx.Err()
+	return "", ctx.Err()
 }
 
 func (p *Provisioner) ensureVenv(ctx context.Context, base string) error {
@@ -630,6 +739,10 @@ func (p *Provisioner) weightsPath() string {
 }
 
 func (p *Provisioner) ensureWeights(ctx context.Context) error {
+	return p.ensureWeightsProgress(ctx, 0.84, 0.96)
+}
+
+func (p *Provisioner) ensureWeightsProgress(ctx context.Context, from, to float64) error {
 	spec, err := defaultWeights()
 	if err != nil {
 		return err
@@ -637,7 +750,7 @@ func (p *Provisioner) ensureWeights(ctx context.Context) error {
 	dest := p.weightsPath()
 	if info, statErr := os.Stat(dest); statErr == nil && info.Size() == spec.Bytes {
 		if digest, hashErr := fileSHA256(dest); hashErr == nil && strings.EqualFold(digest, spec.SHA256) {
-			p.update(0.86, "model", "模型权重已存在", filepath.Base(dest))
+			p.update(to, "model", "模型权重已校验", filepath.Base(dest))
 			return nil
 		}
 	}
@@ -648,16 +761,17 @@ func (p *Provisioner) ensureWeights(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p.update(0.84, "model", "下载模型权重…", fmt.Sprintf("连接模型源（共 %d 个，自动切换并续传）", len(sources)))
+	p.update(from, "model", "下载模型权重…", fmt.Sprintf("连接模型源（共 %d 个，自动切换并续传）", len(sources)))
 	var last time.Time
+	span := to - from
 	err = downloadFromSources(ctx, newDownloadClient(), sources, dest, spec.Bytes, spec.SHA256, func(written, total int64) {
 		if time.Since(last) < 200*time.Millisecond {
 			return
 		}
 		last = time.Now()
-		progress := 0.84
+		progress := from
 		if total > 0 {
-			progress += 0.12 * float64(written) / float64(total)
+			progress += span * float64(written) / float64(total)
 		}
 		p.update(progress, "model", "下载模型权重…", fmt.Sprintf("%.1f / %.1f MB", mb(written), mb(total)))
 	})
@@ -770,6 +884,11 @@ func (p *Provisioner) update(progress float64, step, message, detail string) {
 		p.state.Progress = mathMin(progress, 0.99)
 	}
 	if step != "" {
+		// The model converter is an implementation detail of the model step in
+		// the native setup UI.
+		if step == "python" || step == "packages" {
+			step = "model"
+		}
 		p.state.Step = step
 	}
 	if message != "" {

@@ -16,6 +16,7 @@ pub struct Handle {
     pipeline: Option<crate::frames::Pipeline>,
     collector: Option<(*mut std::ffi::c_void, crate::frames::Collect)>,
     manual: bool,
+    table_bounds: Option<[f64; 4]>,
     audio: Option<crate::audio::Stream>,
 }
 #[no_mangle]
@@ -27,6 +28,7 @@ pub extern "C" fn rc_session_new() -> *mut Handle {
         pipeline: None,
         collector: None,
         manual: false,
+        table_bounds: None,
         audio: None,
     }))
 }
@@ -73,6 +75,39 @@ pub unsafe extern "C" fn rc_session_geometry(h: *mut Handle, src: *const u8, len
         }
         Err(_) => -1,
     }
+}
+/// # Safety
+/// Pass an exclusive live handle before its first frame and either `count = 4`
+/// with aligned normalized bounds [left, top, right, bottom], or `count = 0` to
+/// clear a previously marked table.
+#[no_mangle]
+pub unsafe extern "C" fn rc_session_table_bounds(
+    h: *mut Handle,
+    bounds: *const f64,
+    count: usize,
+) -> i32 {
+    let Some(h) = h.as_mut() else {
+        return -1;
+    };
+    if h.session.is_none() || h.pipeline.is_some() {
+        return -1;
+    }
+    if count == 0 {
+        h.table_bounds = None;
+        return 0;
+    }
+    if count != 4 || bounds.is_null() || !bounds.is_aligned() {
+        return -1;
+    }
+    let b = slice::from_raw_parts(bounds, 4);
+    if b.iter().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
+        || b[0] >= b[2]
+        || b[1] >= b[3]
+    {
+        return -1;
+    }
+    h.table_bounds = Some([b[0], b[1], b[2], b[3]]);
+    0
 }
 /// # Safety
 /// Pass an exclusive live handle and `count` aligned triples (or null when count=0).
@@ -321,10 +356,38 @@ pub unsafe extern "C" fn rc_session_result(
                 };
                 let mut result = finish(h.session.take()?).ok()?;
                 if let Some(log) = log {
-                    let (_, filtered) =
-                        crate::play_zone::table_filtered(&log, None, false, &result, finish)
-                            .ok()?;
-                    result = filtered.unwrap_or(result);
+                    let manual = h.table_bounds;
+                    let seed = manual.map(Vec::from);
+                    let (coverage, filtered) = crate::play_zone::table_filtered(
+                        &log,
+                        manual,
+                        manual.is_some(),
+                        &result,
+                        finish,
+                    )
+                    .ok()?;
+                    let applied = filtered.is_some();
+                    let table_used = if applied {
+                        seed.clone().unwrap_or_else(|| {
+                            log.iter()
+                                .rev()
+                                .find(|f| f.3.len() == 4)
+                                .map(|f| f.3.clone())
+                                .unwrap_or_default()
+                        })
+                    } else {
+                        vec![]
+                    };
+                    if let Some(filtered) = filtered {
+                        result = filtered;
+                    }
+                    result["table_filter"] = serde_json::json!({
+                        "seed": seed.map(|v| serde_json::json!(v)).unwrap_or(serde_json::Value::Null),
+                        "manual": manual.is_some(),
+                        "coverage": coverage,
+                        "applied": applied,
+                        "table_used": table_used,
+                    });
                 }
                 if has_audio {
                     result["audio_impacts"] = serde_json::json!(count);
@@ -353,6 +416,25 @@ pub unsafe extern "C" fn rc_session_result(
     }
     ptr::null()
 }
+#[test]
+fn manual_table_bounds_validation() {
+    unsafe {
+        let h = rc_session_new();
+        let good = [0.2, 0.3, 0.8, 0.7];
+        assert_eq!(rc_session_table_bounds(h, good.as_ptr(), 4), 0);
+        assert_eq!(rc_session_table_bounds(h, ptr::null(), 0), 0);
+        assert_eq!(rc_session_table_bounds(h, good.as_ptr(), 3), -1);
+        let mut bad = good;
+        bad[0] = 0.9;
+        assert_eq!(rc_session_table_bounds(h, bad.as_ptr(), 4), -1);
+        bad = good;
+        bad[2] = f64::NAN;
+        assert_eq!(rc_session_table_bounds(h, bad.as_ptr(), 4), -1);
+        assert_eq!(rc_session_table_bounds(ptr::null_mut(), good.as_ptr(), 4), -1);
+        rc_session_free(h);
+    }
+}
+
 #[test]
 fn no_geometry_no_fault() {
     unsafe {

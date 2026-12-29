@@ -48,7 +48,6 @@ func TestNativeEmbeddedWorker(t *testing.T) {
 	if os.Getenv("RALLYCUT_NATIVE_E2E") != "1" {
 		t.Skip("explicit native E2E only")
 	}
-	t.Setenv("RALLYCUT_RUNTIME", "")
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -56,15 +55,11 @@ func TestNativeEmbeddedWorker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	v := project.Video{Path: filepath.Join(root, "site/public/media/rallycut-demo.mp4"), Duration: 29.439, HasAudio: true, Width: 1280, Height: 720, Codec: "h264"}
-	python := filepath.Join(t.TempDir(), "no-python")
-	if !Standalone() {
-		t.Fatal("shipped native mode must be the default")
-	}
 	if err := VerifyStandalone(ctx, os.Getenv("RALLYCUT_DATA_DIR")); err != nil {
 		t.Fatal(err)
 	}
 	var updates int
-	result, err := RunStreaming(ctx, python, "", v, func(float64, string) {}, nil, func(s Stream) { updates++ })
+	result, err := RunStreaming(ctx, v, func(float64, string) {}, nil, func(s Stream) { updates++ })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +72,7 @@ func TestNativeEmbeddedWorker(t *testing.T) {
 	}
 	child, stop := context.WithCancel(ctx)
 	defer stop()
-	_, err = RunStreaming(child, python, "", v, func(float64, string) {}, nil, func(s Stream) { stop() })
+	_, err = RunStreaming(child, v, func(float64, string) {}, nil, func(s Stream) { stop() })
 	if err != context.Canceled {
 		t.Fatalf("native cancellation: %v", err)
 	}

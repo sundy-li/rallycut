@@ -17,6 +17,10 @@ void rc_session_free(RcSession *session);
 // Only after audio worker has joined. Both handles remain owned by the caller.
 int32_t rc_session_take_audio(RcSession *video, RcSession *audio);
 int32_t rc_session_geometry(RcSession *session, const uint8_t *json, size_t bytes);
+// Optional user-marked table before the first frame. count=4 for normalized
+// [left,top,right,bottom], or count=0 to clear. Keeps filtering independent of
+// automatic per-shot calibration and of process-wide environment variables.
+int32_t rc_session_table_bounds(RcSession *session, const double *bounds, size_t count);
 // Original PTS in seconds and 0..8 normalized x,y,confidence triples.
 int32_t rc_session_push(RcSession *session, double pts, const double *points, size_t count);
 // Alternative to geometry/push: packed BGRA rows (including padding), fixed

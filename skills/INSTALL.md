@@ -24,7 +24,7 @@ Windows（PowerShell）：从 [Releases](https://github.com/sundy-li/rallycut/re
 ## 2. 检查依赖并告诉用户
 
 - 二次剪辑 / 导出只需 Python 3 和 FFmpeg。没有 FFmpeg 时告诉用户安装方式（macOS `brew install ffmpeg`），不要未经同意执行系统级安装。
-- 分析新视频还需要 [uv](https://docs.astral.sh/uv/)，以及一次 `setup --download-model`（PyTorch 与约 6 MB 模型）。这一步等用户真要分析视频时再做，并先征得同意。
+- macOS 分析新视频还需要 [uv](https://docs.astral.sh/uv/)，以及一次 `setup --download-model`（下载约 1 MB 权重并在本机转换为 Core ML 包；PyTorch / coremltools 只用于这次转换）。这一步等用户真要分析视频时再做，并先征得同意；其他平台的分析请在 RallyCut 桌面版完成。
 - 脚本提示存在旧目录 `rallycut-video-json` 时，告诉用户它是改名前的版本，由用户决定是否删除。
 
 ## 3. 让用户试一下

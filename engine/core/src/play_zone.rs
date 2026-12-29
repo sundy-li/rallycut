@@ -198,6 +198,40 @@ fn seed_needs_agreeing_frames_over_time() {
 }
 
 #[test]
+fn manual_table_overrides_shot_bounds() {
+    let points: Vec<serde_json::Value> = (0..10)
+        .map(|i| {
+            serde_json::json!({
+                "t": i as f64 * 0.03,
+                "x": 0.35 + i as f64 * 0.03,
+                "y": 0.45
+            })
+        })
+        .collect();
+    let unfiltered = serde_json::json!({"tracks": [{"points": points}]});
+    let log: Vec<Scored> = (0..10)
+        .map(|i| {
+            (
+                i as f64 * 0.03,
+                0,
+                0.,
+                vec![0.01, 0.01, 0.02, 0.02],
+                vec![[0.5, 0.5, 0.9]],
+            )
+        })
+        .collect();
+    let finish = |s: Session| s.finish(0.3, vec![], vec![], 0.);
+    let (coverage, filtered) =
+        table_filtered(&log, Some([0.3, 0.4, 0.7, 0.55]), false, &unfiltered, finish).unwrap();
+    assert!(coverage.is_some_and(|c| c < MIN_COVERAGE));
+    assert!(filtered.is_none());
+    let (coverage, filtered) =
+        table_filtered(&log, Some([0.3, 0.4, 0.7, 0.55]), true, &unfiltered, finish).unwrap();
+    assert!(coverage.is_some_and(|c| c >= MIN_COVERAGE));
+    assert!(filtered.is_some());
+}
+
+#[test]
 fn coverage_rejects_partial_table() {
     let full = [0.3, 0.4, 0.7, 0.55];
     let stroke: Vec<[f64; 3]> = (0..10)

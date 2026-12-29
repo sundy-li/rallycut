@@ -85,18 +85,18 @@ class Dataset:
 
 
 def compare_fresh(fresh, replayed):
-    """Differences between a fresh headless output and the L0 replay."""
-    segments = [{k: v for k, v in s.items() if k not in SEGMENT_EXTRA} for s in fresh["segments"]]
-    rallies = sorted(replayed["rallies"], key=lambda r: r["start"])
+    """Differences between a fresh engine output and the L0 replay."""
+    rallies = sorted(fresh.get("rallies") or fresh.get("segments") or [], key=lambda r: r["start"])
+    replay_rallies = sorted(replayed["rallies"], key=lambda r: r["start"])
+    strip = lambda rows: [{k: v for k, v in row.items() if k not in SEGMENT_EXTRA} for row in rows]
     diff = []
-    if segments != rallies:
-        diff.append(f"segments {len(segments)} vs replay {len(rallies)}")
-    if fresh.get("tracks") != replayed["tracks"]:
+    if strip(rallies) != strip(replay_rallies):
+        diff.append(f"rallies {len(rallies)} vs replay {len(replay_rallies)}")
+    if (fresh.get("tracks") or []) != replayed["tracks"]:
         diff.append("tracks differ")
-    if fresh["summary"].get("rally_events") != replayed["summary"]["rally_events"]:
+    fresh_events = (fresh.get("summary") or fresh).get("rally_events")
+    if fresh_events != replayed["summary"]["rally_events"]:
         diff.append("rally_events differ")
-    if fresh["summary"].get("table_segments") != replayed["summary"]["table_segments"]:
-        diff.append("table_segments differ")
     return diff
 
 
@@ -116,27 +116,43 @@ def cmd_cache(args, data):
         pending = base / f".pending-{os.getpid()}"
         shutil.rmtree(pending, ignore_errors=True)
         pending.mkdir(parents=True)
-        env = {**os.environ}
-        if args.runtime:
-            env["RALLYCUT_RUNTIME"] = args.runtime
-        command = [sys.executable, str(VISION / "headless.py"), "analyze", "--input", str(video["path"]),
-                   "--output", str(pending / "fresh.json"), "--include-tracks", "--device", args.device,
-                   "--dump-l0", str(pending / "l0.json.gz"), "--timeout", str(args.timeout)]
+        engine = detection_cache.engine_path()
+        package = detection_cache.model_package()
+        env = {**os.environ, "RC_BENCH_PACKAGE": str(package), "RALLYCUT_HOTSPOTS": "1",
+               "RALLYCUT_TABLE": "1", "RALLYCUT_DUMP_L0": str(pending / "l0.json")}
         print(f"{video['id']}: 新鲜推理 {video['path'].name} …", flush=True)
         started = time.monotonic()
+        wav = pending / "mono.wav"
+        probe = json.loads(subprocess.run(
+            ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(video["path"])],
+            check=True, capture_output=True, text=True).stdout)
+        duration = float(probe.get("format", {}).get("duration") or video["doc"]["video"]["duration"])
+        has_audio = any(s.get("codec_type") == "audio" for s in probe.get("streams", []))
+        if has_audio:
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(video["path"]),
+                            "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
+                           check=True)
+            env["RALLYCUT_AUDIO_WAV"] = str(wav)
         with open(pending / "analyze.log", "w", encoding="utf-8") as log:
-            code = subprocess.run(command, env=env, stdout=log, stderr=log).returncode
+            completed = subprocess.run(
+                [str(engine), str(video["path"]), str(duration), "local", "16"],
+                env=env, stdout=subprocess.PIPE, stderr=log, text=True, timeout=args.timeout)
         elapsed = time.monotonic() - started
-        if code != 0:
-            print(f"{video['id']}: 推理失败（{code}），日志 {pending / 'analyze.log'}", file=sys.stderr)
+        if completed.returncode != 0:
+            print(f"{video['id']}: 推理失败（{completed.returncode}），日志 {pending / 'analyze.log'}", file=sys.stderr)
             continue
-        l0 = detection_cache.load(pending / "l0.json.gz")
-        fresh = json.loads((pending / "fresh.json").read_text(encoding="utf-8"))
-        diff = compare_fresh(fresh, detection_cache.replay(l0))
+        fresh = json.loads(completed.stdout)
+        (pending / "fresh.json").write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
+        from pretrained import COREML_WEIGHTS_SHA256, MODEL
+        l0 = detection_cache.attach_key(detection_cache.load(pending / "l0.json"),
+                                        model=MODEL, weights_sha256=COREML_WEIGHTS_SHA256,
+                                        device="coreml", audio=has_audio)
+        detection_cache.save(l0, pending / "l0.json.gz")
+        diff = compare_fresh(fresh, detection_cache.replay(l0, engine=engine))
         meta = {"video": video["id"], "file": video["file"], "created": datetime.datetime.now().isoformat(timespec="seconds"),
                 "digest": l0["digest"], "sources": l0["key"]["sources"], "key": l0["key"],
-                "implementation": fresh["summary"].get("implementation"), "elapsed_seconds": round(elapsed, 1),
-                "frames": len(l0["frames"]["t"]), "l0_bytes": (pending / "l0.json.gz").stat().st_size,
+                "implementation": "rust-local-v1", "elapsed_seconds": round(elapsed, 1),
+                "frames": len(l0["log"]), "l0_bytes": (pending / "l0.json.gz").stat().st_size,
                 "verified": not diff, "replay_diff": diff}
         (pending / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         target = base / l0["digest"][:16]
@@ -167,8 +183,7 @@ def cmd_run(args, data):
                                          "covered": video["doc"]["covered"], "score": score,
                                          "candidates": [[round(r["start"], 3), round(r["end"], 3)] for r in rallies]}
     report["elapsed_seconds"] = round(time.monotonic() - started, 2)
-    import neural_analysis
-    report["rules"] = rule_versions(neural_analysis)
+    report["rules"] = {"implementation": "rust-local-v1", "activity_rule_version": "hotspots-v1+table-v2"}
     baseline = None
     if args.compare:
         path = baseline_path(data, args.compare)
@@ -196,14 +211,6 @@ def cmd_run(args, data):
             print("\n退化检查未通过：\n- " + "\n- ".join(failures))
             raise SystemExit(1)
         print("\n退化检查通过")
-
-
-def rule_versions(neural_analysis):
-    import inspect
-    import re
-    source = inspect.getsource(neural_analysis.analyze)
-    found = dict(re.findall(r"'(implementation|activity_rule_version|play_area_version)':'([^']+)'", source))
-    return found
 
 
 def baseline_path(data, name):
@@ -350,12 +357,12 @@ def main(argv=None):
     for name in ("cache", "run", "status"):
         p = sub.add_parser(name)
         p.add_argument("--video", action="append", help="只处理这些视频 id（可重复）")
-        p.add_argument("--backend", default="mps",
-                       help="只用该推理后端的 L0 缓存（mps / coreml / cpu）；默认 mps 与基线一致")
+        p.add_argument("--backend", default="coreml",
+                       help="只用该推理后端的 L0 缓存（coreml）；默认 coreml 与桌面正式分析一致")
         if name == "cache":
             p.add_argument("--force", action="store_true", help="即使已有有效缓存也重新推理")
-            p.add_argument("--device", default="mps", choices=["auto", "mps", "cpu"])
-            p.add_argument("--runtime", default="torch", help="RALLYCUT_RUNTIME（默认 torch FP32，与正式分析一致）")
+            p.add_argument("--device", default="coreml", choices=["coreml"])
+            p.add_argument("--runtime", default="coreml", help="保留兼容；Rust 引擎固定 Core ML FP16")
             p.add_argument("--timeout", type=float, default=7200)
         if name == "run":
             p.add_argument("--compare", help="对比的基线名（baselines/<名>.json）或路径")

@@ -11,14 +11,15 @@ from pathlib import Path
 
 
 def _candidates(kind):
-    suffix = "RallyBall-S1617.mlpackage" if kind == "coreml" else "RallyBall-S1617.onnx"
+    suffix = "rallyball-s1617.mlpackage" if kind == "coreml" else "RallyBall-S1617.onnx"
+    relative_dirs = ("models", "build/coreml") if kind == "coreml" else ("models/derived", "build/onnx", "models")
     roots = []
     if os.environ.get("RALLYCUT_DATA_DIR"):
         roots.append(Path(os.environ["RALLYCUT_DATA_DIR"]))
     roots.append(Path.cwd())
     roots.append(Path(__file__).resolve().parent.parent)
     for root in roots:
-        for relative in ("models/derived", "build/coreml", "build/onnx", "models"):
+        for relative in relative_dirs:
             yield root / relative / suffix
 
 

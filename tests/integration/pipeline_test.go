@@ -10,31 +10,20 @@ import (
 	"rallycut/backend/media"
 	"rallycut/backend/project"
 	"rallycut/backend/storage"
-	"rallycut/vision"
 	"testing"
 )
 
 // Synthetic media only; no copyrighted footage or downloaded models required.
 func TestImportAnalyzeEditSaveExport(t *testing.T) {
-	t.Setenv("RALLYCUT_RUNTIME", "python")
-	for _, name := range []string{"ffmpeg", "ffprobe", "python3"} {
+	for _, name := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(media.Binary(name)); err != nil {
 			t.Skip(name + " unavailable")
 		}
 	}
-	python := analysis.Python("")
-	if !analysis.CheckPython(python) {
-		t.Skip("run just setup to install visual dependencies")
-	}
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source with spaces.mp4")
-	picture := filepath.Join(dir, "visual-fixture.mp4")
-	code := "import sys;sys.path.insert(0,sys.argv[1]);from test_worker import fixture;fixture(sys.argv[2])"
-	if out, err := exec.Command(python, "-c", code, filepath.Join("..", "..", "vision", "tests"), picture).CombinedOutput(); err != nil {
-		t.Fatalf("fixture: %s %v", out, err)
-	}
 	ctx := context.Background()
-	cmd := exec.CommandContext(ctx, media.Binary("ffmpeg"), "-v", "error", "-i", picture, "-f", "lavfi", "-i", "sine=frequency=880:duration=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", source)
+	cmd := exec.CommandContext(ctx, media.Binary("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=960x540:r=30:d=10", "-f", "lavfi", "-i", "sine=frequency=880:duration=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", source)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fixture: %s %v", out, err)
 	}
@@ -45,14 +34,9 @@ func TestImportAnalyzeEditSaveExport(t *testing.T) {
 	if !v.HasAudio || v.FPS != 30 || v.Width != 960 {
 		t.Fatalf("bad metadata %+v", v)
 	}
-	worker, err := vision.Install(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := analysis.RunWithModel(ctx, python, worker, v, analysis.ClassicalModel, func(float64, string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Analysis itself is covered by the Rust engine regressions and the explicit
+	// native E2E test; this integration case exercises import -> edit -> export.
+	result := &analysis.Result{Model: analysis.Model, Rallies: []project.Rally{{ID: "visual-00001", Start: 1, End: 2, Confidence: .5, Score: 60}}}
 	p := project.New(v)
 	p.RawRallies = result.Rallies
 	p.Model = result.Model

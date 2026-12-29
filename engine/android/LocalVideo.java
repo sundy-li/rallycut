@@ -23,6 +23,7 @@ public final class LocalVideo implements AutoCloseable {
     private static native long open(byte[] runtime, byte[] model, int backend);
     private static native int frame(long handle, double pts, int w, int h, int left, int top, int color,
             ByteBuffer y, int ys, int yp, ByteBuffer u, int us, int up, ByteBuffer v, int vs, int vp);
+    private static native int tableBounds(long handle, double[] bounds);
     private static native int pcm(long handle, double pts, int rate, int channels, ByteBuffer data);
     private static native byte[] result(long handle, int operation, byte[] request);
     private static native void closeNative(long handle);
@@ -76,12 +77,20 @@ public final class LocalVideo implements AutoCloseable {
         if (frame(handle,seconds,w,h,crop.left,crop.top,color(format,h),y,ys,yp,u,us,up,v,vs,vp)<0) throw new IOException("Frame or model failure");
     }
     public synchronized byte[] analyze(FileDescriptor source, Progress progress) throws IOException, InterruptedException {
-        return analyze(source,null,progress);
+        return analyze(source, (FileDescriptor) null, progress);
+    }
+    public synchronized byte[] analyze(FileDescriptor source, double[] tableBounds, Progress progress) throws IOException, InterruptedException {
+        return analyze(source,null,tableBounds,progress);
     }
     /** Pass a second independent open of the same media to overlap audio with video. */
     public synchronized byte[] analyze(FileDescriptor source,FileDescriptor audioSource, Progress progress) throws IOException, InterruptedException {
+        return analyze(source,audioSource,null,progress);
+    }
+    public synchronized byte[] analyze(FileDescriptor source,FileDescriptor audioSource,double[] tableBounds, Progress progress) throws IOException, InterruptedException {
         if (used || handle == 0) throw new IllegalStateException();
         used = true;
+        if (tableBounds != null && tableBounds.length > 0 && tableBounds(handle, tableBounds) != 0)
+            throw new IOException("手动球桌范围无效，请重新标记");
         checkCancelled();
         final long stream=audioSession();
         if(stream==0)throw new IOException("Cannot allocate audio session");

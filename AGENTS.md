@@ -23,10 +23,9 @@
 
 - `main.go`、`wails.json`：Wails v2 桌面入口和资源服务。
 - `frontend/src/`：React / TypeScript 工作台；API 类型在 `api/`，时间轴与组件有单测。
-- `backend/`：Go 项目持久化、单任务调度、媒体服务、Python 协议、时间轴和 FFmpeg 导出。
-- `vision/`：共享推理实现；`worker.py` 是 JSONL 入口，`headless.py` 是无桌面 CLI。
-- `vision/pretrained.py`、`neural_analysis.py`、`inference_pipeline.py`：模型适配、分析管线、有界流水线。
-- `vision/rally_state.py`、`audio_features.py`：死球 / 再发球状态、视觉与声音融合；这些仍是规则。
+- `backend/`：Go 项目持久化、单任务调度、媒体服务、分析协议、时间轴和 FFmpeg 导出。
+- `engine/`：桌面、skill 与 Android 共用的 Rust 分析引擎；`engine/src/main.rs` 是解码 / 推理入口，`engine/core/` 是跟踪、回合、声音与可选球桌规则。
+- `vision/`：权重下载、Core ML 一次性转换、评估打分。分析不再走 Python worker。
 - `models/manifest.json`：模型、权重来源 / 哈希、许可和推理配置记录。
 - `skills/INSTALL.md`、`scripts/install-skill.sh`：README 开头给 agent 的一句话安装入口；脚本从最新带 `rallycut-skill-*.skill` 的 Release 下载并按 `SHA256SUMS-macos.txt` 校验（可走国内加速节点），只写 skills 目录，不覆盖非 rallycut 的同名目录；改动 skill 包名或 Release 资产名时三处同步。
 - `skills/rallycut/`：skill 源模板；`scripts/build_skill.py` 从共享实现组装完整发行包，并交叉编译 `cmd/rallycut-cli`（5 个平台）到 `assets/bin/`。
@@ -67,7 +66,7 @@ UI 回归入口是 `tests/ui/test_workbench.py`，需 Playwright / Chrome 和其
 
 ## 共享运行时与交付
 
-- **只维护一份算法**：修改 `vision/`，不要直接修改 `build/skills/` 或应用数据目录下解包出的 worker。
+- **只维护一份算法**：修改 `engine/`，不要直接修改 `build/skills/` 或应用数据目录下解包出的引擎副本。
 - 新增 / 重命名本地 Python 依赖时，同时更新 `vision/embed.go` 和 `scripts/build_skill.py` 的资源清单。检查导入闭包，避免源码能跑但发行包缺模块。
 - worker 以源码 digest 隔离安装，模块原子写入；源码 / 配置 / 权重变化隔离旧缓存。新增可变推理参数进入缓存路径时必须纳入缓存键。
 - `build/bin/RallyCut.app` 可能被 `wails dev` 覆盖为开发二进制，不能作为稳定独立版。用 `just build` 发布、`just run` 启动 `build/release`。
@@ -81,12 +80,13 @@ UI 回归入口是 `tests/ui/test_workbench.py`，需 Playwright / Chrome 和其
 - 时间取解码 PTS / time_base，统一为原片时间轴的秒；禁止 `frame_index / 30`、截断 FPS 或以 seek 目标伪造实际时间。
 - 保留 RGB、512×288 等比变换及反变换、ImageNet 归一化语义。颜色转换 / 缩放 / 精度变化先测输入与输出一致性。
 - 当前默认 MPS 优先、CPU 可用，FP32 / batch=4 / 有界流水线；不要求 CUDA。更大 batch 或 FP16 不一定更快，torch FP16 仅显式选择。Apple silicon 桌面版在首次准备时用 `vision/coreml_model.py` 把已校验权重在本机转换为 Core ML FP16 包（派生物，不分发），通过 torch 对照和 sidecar 校验才会被 `backends.py` 使用，否则继续 MPS；分析缓存键含后端身份。Core ML 与 MPS 在全部标注视频上回测成绩相同，详见 `docs/throughput.md`。改转换参数要提升 `coreml_model.CONVERTER` 并重新 `just eval cache --runtime coreml` 对比。
-- 分析中的实时回合预览按耗时限额（`neural_analysis.LiveRefresh`），不能恢复每 2 秒全量重算：那会随时长平方增长并拖慢解码 / 推理。
-- Core ML 默认在子进程推理（`coreml_process.py`，共享内存传 uint8 窗口，归一化与进程内共用 `pretrained.normalize_input`），避免与解码线程争 GIL；热图与进程内逐位相同。不要把模型调用移回解码所在进程。Rust 重写已评估、未采用（瓶颈在 FFmpeg / Core ML 等原生库），理由见 `docs/throughput.md`。
+- 分析中的实时回合预览按耗时限额，不能恢复每 2 秒全量重算：那会随时长平方增长并拖慢解码 / 推理。
+- 桌面与 skill 分析走本机 Rust 引擎 + Core ML FP16 包。Python 只用于权重下载和一次性 Core ML 转换。
 - VideoToolbox **解码**为显式实验路径：PyAV 与 OpenCV 颜色转换不完全一致，可能改变候选；不能默默切换。必须核验硬解确实启用，不能静默软件回退后仍标“硬解”。
 - 权重按固定大小 / SHA-256 校验，`weights_only=True`、严格 `state_dict` 加载。缺模型 / 依赖或推理失败必须报错，不退回 mock 或假定时间窗口。
 - 所有端（桌面、Python 流程、skill、安卓）只用自训的 RallyBall S1617，不再引入 BlurBall。网络在 `vision/rallyball_net.py`，权重 `rallyball-s1617.pth`；桌面用 Core ML 导出，安卓用 `scripts/export_rallyball_onnx.py` 导出的 ONNX（清单 `models/rallyball-onnx.json`，用户已确认可内置在 APK 中分享）。换模型要同步 `models/manifest.json`、`vision/pretrained.py`、`download_model.py`、`backend/analysis/model.go` 和安卓清单。
 - 权重不进 Git 和 skill 包，用户已确认放在 GitHub Release `model-rallyball-s1617`（非应用版本），经清单 `weights_mirrors` 里的国内 GitHub 加速节点和直链下载，任何来源都按固定大小 / SHA-256 校验。训练数据含 OpenTTGames（非商用），商用前复核，见 `docs/licenses.md`。下载源与重试见 `docs/first-run-setup.md`；加速节点会失效，用 `RALLYCUT_MODEL_SOURCES_E2E=1 go test ./backend/setup -run TestRealWeightSources -v` 逐个探测。
+- 安卓只发布一个正式 APK，RallyBall S1617 必须内置，不提供在线下载模型的包。它与桌面共用 `frontend/src` 一套界面：WebView 通过 `engine/android/trial/Bridge.java` 注入与 Wails 等价的 `window.go.backend.App` / `window.runtime.EventsOn`，`RallyCutHost.java` 对接 Rust `LocalVideo` 与 `MovieExport`，`LocalAssets.java` 直接拦截请求提供前端，不启 socket，正式 APK 保持无 `INTERNET` 权限。工作台从 `file:///rallycut.local/index.html` 加载并由拦截器注入 JS bridge；预览使用导入时复制到应用私有目录的 `file://` 原片，让系统媒体栈自己 seek。不要再把预览绑回 `shouldInterceptRequest` 的 `/media/source`：拦截的 206 无法 seek，忽略 Range 的整段 200 在部分真机 WebView 上仍会 `PIPELINE_ERROR_READ`。`/media/source` 仅作回退，忽略 Range 并返回带 `Content-Length` 的整段 200。分析中只显示扫描动画与进度，不绘制零散实时轨迹，完整轨迹在分析完成后渲染。改前端 API 或事件协议时必须同步 Bridge 与 `RallyCutHost`；Android 变更类接口须返回 Project，不能把 `GetState()` 整包交给前端。打包脚本会自动构建前端并拷入 `assets/frontend`。
 - 素材 FPS、GPU 前向 FPS、画面流水线 FPS、含准备的任务均速分别记录；并行阶段耗时不能相加当总耗时。
 
 ## 分段、编辑与导出
@@ -100,12 +100,12 @@ UI 回归入口是 `tests/ui/test_workbench.py`，需 Playwright / Chrome 和其
 - macOS 编码用 `h264_videotoolbox` / `hevc_videotoolbox` 时采用码率，不混入软件 preset / CRF；硬件失败整批软件重做，不能混拼编码器。
 - 视频多选必须使用 Wails `OpenMultipleFilesDialog` 原生 Unicode 返回值，不能再用 PowerShell／osascript／zenity stdout 中转路径。此前 Windows 默认控制台编码会把中文变成 `?`；不得裁剪／解码／重写选中文件名或 UNC 前缀，不把对话框错误吞成取消。Windows CI 要跑真实 Unicode 项目导入、JSON 重开、Range 预览和 FFmpeg 导出；原生对话框点击与 Mac 共享盘可达性仍须人工验收。
 - 原片预览走受项目 ID 限制的媒体路由，支持 Range / HEAD；开发模式须绕过 Vite SPA fallback。不要把 HTML 响应误报成 WebView 不支持编码。
-- 球轨迹与球桌叠加是独立开关；没有球桌只禁用相应显示，不能影响轨迹预览。远离本视频对打区域的轨迹带 `off_play=true`（`vision/play_area.py`，自校准、不依赖球桌），只是不画，不删除、不参与回合规则，见 `docs/play-area.md`。
+- 球轨迹与球桌叠加是独立开关；没有球桌只禁用相应显示，不能影响轨迹预览。远离本视频对打区域的轨迹带 `off_play=true`（`engine/core/src/play_area.rs`，自校准、不依赖球桌），只是不画，不删除、不参与回合规则，见 `docs/play-area.md`。
 
 ## 测试证据与协作
 
 - 用户私有视频、权重、项目、截图不提交 Git、不上传。唯一例外是用户明确批准的产品展示：`site/public/media/rallycut-demo.mp4`（30 秒内）、其预览 GIF 和封面，以及用户提供用于 README / Pages 的工作台录屏 `site/public/media/rallycut-workbench.mp4`（用户批准的完整操作录像中连续的一段，只裁标题栏、转码，不改操作顺序，不含路径和其他文件名）、其预览 GIF 与视频封面；不能扩大为原片、项目或其他素材。完整私有素材回归通过显式环境变量启用，普通 CI 不得依赖它们或 `/tmp` 既有产物。
-- 回合准确率回测用私有标注库 `rallycut-labels`（`RALLYCUT_LABELS_DIR`）：`just eval cache` 一次新鲜推理写 L0 检测缓存并核对重放一致，`just eval run [--compare <基线> --gate]` 在缓存上重放当前 L1/L2 规则并按统一口径打分（`vision/evaluation.py` `score_labels`）。`neural_analysis.TrackingStage` 是新鲜分析与重放共用的唯一下游入口，不得另写简化重放；改 L0 相关代码（见 `detection_cache.L0_SOURCES`）后缓存自动失效。见 `docs/evaluation.md`。
+- 回合准确率回测用私有标注库 `rallycut-labels`（`RALLYCUT_LABELS_DIR`）：`just eval cache` 用 Rust 引擎做一次新鲜推理并写 L0 检测缓存，同时核对 `rallycut-engine --replay-l0` 与新鲜结果一致；`just eval run [--compare <基线> --gate]` 在缓存上重放当前跟踪 / 回合规则并按统一口径打分（`vision/evaluation.py` `score_labels`）。新鲜分析与重放共用同一个 Rust Session，不得另写简化重放；改 L0 相关代码（见 `detection_cache.L0_SOURCES`）后缓存自动失效。见 `docs/evaluation.md`。
 - 用户新标注的项目用 `just eval import <项目.json> --id <id>` 导入（只取 `manual-*` 与 `edited=true`；部分标注用 `--covered`），再 `eval cache --video <id>`；**第一次 `eval run` 是独立成绩，先原样报告**，之后才看错误、调规则。规则改动在全部视频上 `--compare --gate`，只保留不让任何视频变差的改动，参数取平台区，拒绝的尝试写进文档。
 - 用户已确认的标注口径（起点颠球或抛球都算对、擦网重发可选、发球失误算回合、递球 / 捡球不算、只比已标注范围）、当前基线、每个视频已查明的剩余错误和已拒绝的规则尝试都在 `docs/evaluation.md`，开始优化前先读，不要重复排查或重复尝试。新结论（用户回答、口径、被拒绝的尝试）要随手写回该文档或对应规则文档。
 - `0043` 的 17–18 秒右侧出界接球、34 秒左侧台下接球是用户报告的难例；不能在算法中硬编码文件名 / 时间点。更改分段时保留正例及正常对拉、擦网继续、低位救球等反例，见 `docs/dead-ball-rules.md`。

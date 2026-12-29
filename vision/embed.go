@@ -1,35 +1,83 @@
 package vision
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
 
-// Weights are deliberately NOT embedded.
-//
-//go:embed worker.py visual.py native_geometry.py audio_features.py backends.py coreml_model.py coreml_process.py pretrained.py neural_analysis.py inference_pipeline.py performance.py video_decode.py table_locator.py table_jump.py shot_boundary.py rally_state.py rally_activity.py rally_transits.py rally_serves.py play_area.py net_geometry.py detection_cache.py rallyball_net.py hotspots.py
-var files embed.FS
-
-// Requirements are installed into the app-managed runtime on first launch.
+// The desktop ships a Rust analysis engine; no Python worker is embedded or
+// installed. Only the pinned dependency manifests and the once-only local
+// Core ML conversion tool remain.
 //
 //go:embed requirements.txt requirements-model.txt requirements-windows.txt requirements-coreml.txt
 var Requirements embed.FS
 
+// coreml_model.py and its model-loading dependencies are embedded so a fresh
+// install can convert the verified weights without relying on repository files
+// or a separately packaged Python runtime.
+//
+//go:embed coreml_model.py pretrained.py rallyball_net.py backends.py
+var converterFiles embed.FS
+
+var converterSources = []string{"coreml_model.py", "pretrained.py", "rallyball_net.py", "backends.py"}
+
+// ExtractConverter writes the embedded converter scripts into dir and returns
+// the path of coreml_model.py. Files are replaced atomically so a retry never
+// runs a half-written script.
+func ExtractConverter(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	for _, name := range converterSources {
+		data, err := converterFiles.ReadFile(name)
+		if err != nil {
+			return "", fmt.Errorf("embedded converter missing %s: %w", name, err)
+		}
+		dest := filepath.Join(dir, name)
+		temp, err := os.CreateTemp(dir, "."+name+"-*")
+		if err != nil {
+			return "", err
+		}
+		tempName := temp.Name()
+		if _, err := temp.Write(data); err != nil {
+			temp.Close()
+			os.Remove(tempName)
+			return "", err
+		}
+		if err := temp.Close(); err != nil {
+			os.Remove(tempName)
+			return "", err
+		}
+		if err := os.Chmod(tempName, 0600); err != nil {
+			os.Remove(tempName)
+			return "", err
+		}
+		if err := os.Rename(tempName, dest); err != nil {
+			os.Remove(tempName)
+			return "", err
+		}
+	}
+	return filepath.Join(dir, "coreml_model.py"), nil
+}
+
+// Digest identifies the pinned dependency manifests used by the Windows
+// readiness cache. Analysis results are keyed by the Rust engine binary instead
+// (analysis.BackendIdentity).
 func Digest() string {
 	hash := sha256.New()
-	_ = fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
+	_ = fs.WalkDir(Requirements, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.IsDir() {
 			return nil
 		}
-		data, err := files.ReadFile(path)
+		data, err := Requirements.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -38,45 +86,4 @@ func Digest() string {
 		return nil
 	})
 	return hex.EncodeToString(hash.Sum(nil))
-}
-
-func Install(dir string) (string, error) {
-	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		target := filepath.Join(dir, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-			return err
-		}
-		data, err := files.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if current, err := os.ReadFile(target); err == nil && bytes.Equal(current, data) {
-			return nil
-		}
-		// Publish complete modules atomically; simultaneous same-version startups
-		// must not truncate a Python file another process is importing.
-		file, err := os.CreateTemp(filepath.Dir(target), ".worker-*")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(file.Name())
-		if _, err = file.Write(data); err != nil {
-			file.Close()
-			return err
-		}
-		if err = file.Close(); err != nil {
-			return err
-		}
-		return os.Rename(file.Name(), target)
-	})
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "worker.py"), nil
 }

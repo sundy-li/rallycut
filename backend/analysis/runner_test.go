@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"rallycut/backend/project"
-	"rallycut/vision"
 	"strings"
 	"testing"
 	"time"
@@ -91,9 +88,8 @@ func TestParseStreamsCandidatesBeforeResult(t *testing.T) {
 
 func TestStreamingAgainstRealWorker(t *testing.T) {
 	clip := os.Getenv("RALLYCUT_E2E_CLIP")
-	worker := os.Getenv("RALLYCUT_E2E_WORKER")
-	if clip == "" || worker == "" {
-		t.Skip("set RALLYCUT_E2E_CLIP and RALLYCUT_E2E_WORKER to exercise the real worker")
+	if clip == "" {
+		t.Skip("set RALLYCUT_E2E_CLIP to exercise the shipped Rust engine")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -101,7 +97,7 @@ func TestStreamingAgainstRealWorker(t *testing.T) {
 	var processed float64
 	tracks := 0
 	table := false
-	result, err := RunStreaming(ctx, filepath.Join("..", "..", ".venv", "bin", "python3"), worker,
+	result, err := RunStreaming(ctx,
 		project.Video{Path: clip, Duration: 90, FPS: 29.97, Width: 1920, Height: 1080, HasAudio: true, Codec: "hevc"},
 		func(float64, string) {}, nil,
 		func(u Stream) {
@@ -137,46 +133,6 @@ func TestParseSkipsOutOfRangeCandidates(t *testing.T) {
 	})
 	if err == nil || called {
 		t.Fatalf("invalid candidates delivered: called=%v err=%v", called, err)
-	}
-}
-
-func TestRealPythonWorkerDeterministic(t *testing.T) {
-	t.Setenv("RALLYCUT_RUNTIME", "python")
-	python := Python("")
-	if !CheckPython(python) {
-		t.Skip("run just setup to install visual dependencies")
-	}
-	dir := t.TempDir()
-	path, err := vision.Install(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(dir, "real-pixels.mp4")
-	code := "import sys;sys.path.insert(0,sys.argv[1]);from test_worker import fixture;fixture(sys.argv[2])"
-	if out, err := exec.Command(python, "-c", code, filepath.Join("..", "..", "vision", "tests"), source).CombinedOutput(); err != nil {
-		t.Fatalf("fixture: %s %v", out, err)
-	}
-	v := project.Video{Path: source, Duration: 10}
-	a, err := RunWithModel(context.Background(), python, path, v, ClassicalModel, func(float64, string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := RunWithModel(context.Background(), python, path, v, ClassicalModel, func(float64, string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Wall-clock diagnostics are intentionally not deterministic; detections are.
-	a.Summary.ElapsedSeconds = 0
-	b.Summary.ElapsedSeconds = 0
-	aa, _ := json.Marshal(a)
-	bb, _ := json.Marshal(b)
-	if string(aa) != string(bb) || len(a.Rallies) == 0 {
-		t.Fatal("non deterministic result")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	if _, err := RunWithModel(ctx, python, path, v, ClassicalModel, func(float64, string) {}); err == nil {
-		t.Fatal("cancellation ignored")
 	}
 }
 

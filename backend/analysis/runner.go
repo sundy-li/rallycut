@@ -10,16 +10,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"rallycut/backend/childproc"
 	"rallycut/backend/media"
 	"rallycut/backend/project"
-	"rallycut/vision"
 	"runtime"
 )
 
 const ProtocolVersion = 1
-const ClassicalModel = "classical-av-v1"
 
 type Request struct {
 	ProtocolVersion int     `json:"protocol_version"`
@@ -73,7 +71,7 @@ func CacheKey(fingerprint, backend string) string {
 	if Postprocess != "" {
 		model += ":" + Postprocess // engine post-processing changes results for the same weights
 	}
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%s:%s:%s", ProtocolVersion, model, vision.Digest(), fingerprint, backend)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%s:%s:rust-engine-v1", ProtocolVersion, model, fingerprint, backend)))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -105,6 +103,15 @@ func BackendIdentity(dataDir string) string {
 			fmt.Fprintf(hash, "binary:%x\n", sha256.Sum256(data))
 		}
 	}
+	model := CoreMLPackagePath(dataDir)
+	for _, name := range []string{"Manifest.json", "Data/com.apple.CoreML/model.mlmodel", "Data/com.apple.CoreML/weights/weight.bin"} {
+		data, err := os.ReadFile(filepath.Join(model, name))
+		if err != nil {
+			fmt.Fprintf(hash, "model:%s:missing\n", name)
+			continue
+		}
+		fmt.Fprintf(hash, "model:%s:%x\n", name, sha256.Sum256(data))
+	}
 	return hex.EncodeToString(hash.Sum(nil))[:16]
 }
 
@@ -123,31 +130,25 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func Run(ctx context.Context, python, worker string, v project.Video, progress func(float64, string)) (*Result, error) {
-	return RunWithModel(ctx, python, worker, v, Model, progress)
+// Run analyses a video with the local Rust engine. There is one analysis
+// implementation in the product; interim decoder/detector switches were removed.
+func Run(ctx context.Context, v project.Video, progress func(float64, string)) (*Result, error) {
+	return runObserved(ctx, v, progress, nil, nil)
 }
 
-// Classical analysis remains explicit for comparisons/tests, never an automatic fallback.
-func RunWithModel(ctx context.Context, python, worker string, v project.Video, model string, progress func(float64, string)) (*Result, error) {
-	return runObserved(ctx, python, worker, v, model, progress, nil, nil)
-}
-
-func RunObserved(ctx context.Context, python, worker string, v project.Video, progress func(float64, string), performance func(*project.Performance)) (*Result, error) {
-	return runObserved(ctx, python, worker, v, Model, progress, performance, nil)
+func RunObserved(ctx context.Context, v project.Video, progress func(float64, string), performance func(*project.Performance)) (*Result, error) {
+	return runObserved(ctx, v, progress, performance, nil)
 }
 
 // RunStreaming reports provisional rallies while frames are still being
 // analysed, so the UI can play finished parts before the run completes.
-func RunStreaming(ctx context.Context, python, worker string, v project.Video, progress func(float64, string), performance func(*project.Performance), partial func(Stream)) (*Result, error) {
-	return runObserved(ctx, python, worker, v, Model, progress, performance, partial)
+func RunStreaming(ctx context.Context, v project.Video, progress func(float64, string), performance func(*project.Performance), partial func(Stream)) (*Result, error) {
+	return runObserved(ctx, v, progress, performance, partial)
 }
 
-func runObserved(ctx context.Context, python, worker string, v project.Video, model string, progress func(float64, string), performance func(*project.Performance), partial func(Stream)) (*Result, error) {
-	if model != Model && model != ClassicalModel {
-		return nil, fmt.Errorf("不支持的检测器 %q", model)
-	}
+func runObserved(ctx context.Context, v project.Video, progress func(float64, string), performance func(*project.Performance), partial func(Stream)) (*Result, error) {
 	req := Request{ProtocolVersion: ProtocolVersion, Type: "analyze", JobID: project.NewID(), VideoPath: v.Path, Duration: v.Duration}
-	req.Config.Detector = model
+	req.Config.Detector = Model
 	if v.HasAudio {
 		progress(.01, "提取本地音频，检测击球声瞬态")
 		f, err := os.CreateTemp("", "rallycut-analysis-*.wav")
@@ -169,37 +170,23 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 		req.AudioPath = path
 	}
 	data, _ := json.Marshal(req)
-	var cmd *exec.Cmd
-	var env []string
-	var native bool
-	if Standalone() {
-		if model != Model {
-			return nil, fmt.Errorf("原生模式不支持检测器 %q", model)
-		}
-		if !nativeInput(v) {
-			return nil, fmt.Errorf("Rust 独立模式不支持该视频的编码、尺寸或旋转")
-		}
-		engine, packagePath, err := StandaloneFiles(os.Getenv("RALLYCUT_DATA_DIR"))
-		if err != nil {
-			return nil, err
-		}
-		cmd = childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", fmt.Sprint(bgrWorkers(runtime.NumCPU())))
-		env = append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath,
-			"RALLYCUT_DESKTOP_MODEL="+Model, "RALLYCUT_DESKTOP_WEIGHTS="+WeightsSHA256)
-		// Drop candidates at spots that keep firing (lamps, reflections); see engine/core/src/hotspots.rs.
-		// and keep candidates near the Rust-calibrated main table (engine/core/src/play_zone.rs).
-		env = append(env, "RALLYCUT_HOTSPOTS=1", "RALLYCUT_TABLE=1") // see Postprocess
-		if b := tableEnv(v); b != "" {
-			env = append(env, "RALLYCUT_TABLE_BOUNDS="+b) // last value wins over an inherited one
-		}
-		native = true
-	} else {
-		cmd = childproc.CommandContext(ctx, python, "-u", worker)
-		env, native = workerEnvironment(v, model)
+	if !nativeInput(v) {
+		return nil, fmt.Errorf("Rust 引擎不支持该视频的编码、尺寸或旋转")
 	}
-	if native {
-		configureWorker(cmd)
+	engine, packagePath, err := StandaloneFiles(os.Getenv("RALLYCUT_DATA_DIR"))
+	if err != nil {
+		return nil, err
 	}
+	cmd := childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", fmt.Sprint(bgrWorkers(runtime.NumCPU())))
+	env := append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath,
+		"RALLYCUT_DESKTOP_MODEL="+Model, "RALLYCUT_DESKTOP_WEIGHTS="+WeightsSHA256)
+	// Drop candidates at spots that keep firing (lamps, reflections); see engine/core/src/hotspots.rs.
+	// and keep candidates near the Rust-calibrated main table (engine/core/src/play_zone.rs).
+	env = append(env, "RALLYCUT_HOTSPOTS=1", "RALLYCUT_TABLE=1") // see Postprocess
+	if b := tableEnv(v); b != "" {
+		env = append(env, "RALLYCUT_TABLE_BOUNDS="+b) // last value wins over an inherited one
+	}
+	configureWorker(cmd)
 	cmd.Env = env
 	cmd.Stdin = bytes.NewReader(append(data, '\n'))
 	var stderr cappedBuffer
@@ -212,7 +199,7 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 		return nil, fmt.Errorf("分析进程启动失败: %w", err)
 	}
 	result, parseErr := parseObserved(stdout, req.JobID, v.Duration, progress, performance, partial)
-	if parseErr == nil && result.Model != model {
+	if parseErr == nil && result.Model != Model {
 		parseErr = fmt.Errorf("返回的检测器与请求不一致")
 	}
 	if parseErr != nil && cmd.Process != nil {
@@ -232,7 +219,7 @@ func runObserved(ctx context.Context, python, worker string, v project.Video, mo
 }
 
 func Validate(r *Result, duration float64) error {
-	if r == nil || r.ProtocolVersion != ProtocolVersion || (r.Model != Model && r.Model != ClassicalModel) {
+	if r == nil || r.ProtocolVersion != ProtocolVersion || r.Model != Model {
 		return fmt.Errorf("算法结果版本无效")
 	}
 	if err := project.ValidateRallyEvents(r.Summary, duration); err != nil {
@@ -335,7 +322,7 @@ func parseObserved(reader io.Reader, jobID string, duration float64, progress fu
 			partial(Stream{JobID: e.JobID, Rallies: e.Rallies, Tracks: e.Tracks,
 				TableBounds: e.TableBounds, ProcessedSeconds: e.ProcessedSeconds})
 		case "result":
-			if e.Result == nil || e.Result.ProtocolVersion != ProtocolVersion || (e.Result.Model != Model && e.Result.Model != ClassicalModel) {
+			if e.Result == nil || e.Result.ProtocolVersion != ProtocolVersion || e.Result.Model != Model {
 				return nil, fmt.Errorf("算法结果版本无效")
 			}
 			if err := Validate(e.Result, duration); err != nil {

@@ -16,11 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"rallycut/backend/analysis"
-	"rallycut/backend/project"
 	"rallycut/backend/runtimeenv"
 	"rallycut/backend/storage"
-	"rallycut/vision"
 )
 
 func hashBytes(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -172,19 +169,16 @@ func TestBundleExtractionRejectsTraversal(t *testing.T) {
 	}
 }
 
-// A real relocated portable runtime is built on Windows CI. This test uses the
-// exact catalog embedded in the application; it does not borrow runner Python.
+// A real relocated portable runtime is built on Windows CI. This checks the
+// extracted files; desktop analysis on Windows still requires Apple Silicon
+// Core ML, so this test does not claim a model forward.
 func TestPrebuiltBundleInstallation(t *testing.T) {
 	if os.Getenv("RALLYCUT_BUNDLE_E2E") == "" {
-		t.Skip("explicit networked Windows runtime test")
+		t.Skip("explicit Windows runtime test")
 	}
 	dir := t.TempDir()
 	t.Setenv("RALLYCUT_DATA_DIR", dir)
-	worker, err := vision.Install(filepath.Join(dir, "worker"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := New(Options{DataDir: dir, Worker: worker, BundlePath: os.Getenv("RALLYCUT_BUNDLE_PATH"), Emit: func(s State) { t.Logf("%s %.0f%% %s %s", s.Step, s.Progress*100, s.Message, s.Detail) }})
+	p := New(Options{DataDir: dir, BundlePath: os.Getenv("RALLYCUT_BUNDLE_PATH"), Emit: func(s State) { t.Logf("%s %.0f%% %s %s", s.Step, s.Progress*100, s.Message, s.Detail) }})
 	spec := p.bundleSpec()
 	if spec == nil {
 		t.Fatal("missing build-pinned runtime catalog")
@@ -198,21 +192,10 @@ func TestPrebuiltBundleInstallation(t *testing.T) {
 	if python != runtimeenv.Python(dir) {
 		t.Fatal("relocated environment did not become active")
 	}
-	if _, checks := p.inspectRuntime(ctx); !allReady(checks) {
-		t.Fatalf("activated environment not usable: %+v", checks)
-	}
-	if os.Getenv("RALLYCUT_REQUIRE_NATIVE") == "1" {
-		clip, err := filepath.Abs("../../site/public/media/rallycut-demo.mp4")
-		if err != nil {
-			t.Fatal(err)
-		}
-		v := project.Video{Path: clip, Duration: 3, Width: 1280, Height: 720, Codec: "h264"}
-		result, err := analysis.Run(ctx, python, worker, v, func(float64, string) {})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.Summary.Decoder != "rust-ffmpeg" || result.Summary.SampledFrames < 80 {
-			t.Fatal("installed native stream not selected or incomplete")
+	root := runtimeenv.Active(dir)
+	for _, relative := range []string{"python/python.exe", "bin/ffmpeg.exe", "bin/ffprobe.exe"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(relative))); err != nil {
+			t.Fatalf("relocated runtime missing %s: %v", relative, err)
 		}
 	}
 }

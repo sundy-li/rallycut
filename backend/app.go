@@ -51,7 +51,6 @@ type App struct {
 	dataDir      string
 	worker       string
 	initError    string
-	python       string
 	visionReady  bool
 	modelReady   bool
 	modelError   string
@@ -75,7 +74,6 @@ func (a *App) Startup(ctx context.Context) {
 	if override := os.Getenv("RALLYCUT_DATA_DIR"); override != "" {
 		a.dataDir = override
 	}
-	// Python helpers resolve weights through this; Windows has no hardcoded path.
 	_ = os.Setenv("RALLYCUT_DATA_DIR", a.dataDir)
 	if err = os.MkdirAll(a.dataDir, 0700); err != nil {
 		a.initError = err.Error()
@@ -85,24 +83,14 @@ func (a *App) Startup(ctx context.Context) {
 		a.logFile = f
 		a.log = slog.New(slog.NewJSONHandler(f, nil))
 	}
-	if analysis.Standalone() {
-		a.worker, _, _ = analysis.StandaloneFiles(a.dataDir)
-	} else {
-		a.worker, err = vision.Install(filepath.Join(a.dataDir, "workers", analysis.Model+"-"+vision.Digest()[:16]))
-		a.python = analysis.Python(a.dataDir)
-	}
-	if err != nil {
-		a.initError = err.Error()
-		return
-	}
+	// Missing weights or the derived Core ML package are installable state, not
+	// a fatal initialization error: setup must stay available to prepare them.
 	a.setup = setupenv.New(setupenv.Options{
 		DataDir: a.dataDir,
-		Worker:  a.worker,
 		Log:     a.log,
 		Emit: func(state setupenv.State) {
-			if state.State == "ready" && (state.Python != "" || analysis.Standalone()) {
+			if state.State == "ready" {
 				a.mu.Lock()
-				a.python = state.Python
 				a.visionReady = true
 				a.modelReady = true
 				a.modelError = ""
@@ -138,7 +126,7 @@ func (a *App) Startup(ctx context.Context) {
 		}
 	}
 	build := buildinfo.Get()
-	a.log.Info("application started", "version", build.Version, "commit", build.Commit, "dirty", build.Dirty, "built", build.BuildTime, "data_dir", a.dataDir, "worker_digest", vision.Digest(), "python", a.python)
+	a.log.Info("application started", "version", build.Version, "commit", build.Commit, "dirty", build.Dirty, "built", build.BuildTime, "data_dir", a.dataDir, "worker_digest", vision.Digest())
 	// A successful, unchanged runtime takes the local-only fast path before the
 	// frontend can see a setup screen. Never launch helpers or install on a hit.
 	a.setup.Boot(a.ctx)
@@ -175,12 +163,6 @@ func (a *App) GetState() State {
 		_, err := exec.LookPath(media.Binary(name))
 		deps[name] = err == nil
 	}
-	if !analysis.Standalone() {
-		_, pythonErr := exec.LookPath(a.python)
-		deps["python3"] = a.python != "" && pythonErr == nil
-		deps["opencv_numpy"] = a.visionReady
-		deps["model_weights_torch"] = a.modelReady
-	}
 	state := State{Project: project.Clone(a.current), ProjectPath: a.projectPath, Dependencies: deps, Error: a.initError, CanUndo: a.current != nil && len(a.history.undo) > 0, CanRedo: a.current != nil && len(a.history.redo) > 0, Build: buildinfo.Get()}
 	if a.setup != nil {
 		state.Setup = a.setup.Status()
@@ -199,7 +181,7 @@ func (a *App) RefreshDependencies() State {
 }
 
 func (a *App) ready() error {
-	if a.ctx == nil || a.dataDir == "" || (a.worker == "" && !analysis.Standalone()) {
+	if a.ctx == nil || a.dataDir == "" {
 		return fmt.Errorf("应用尚未初始化")
 	}
 	if a.setup == nil || a.setup.Status().State != "ready" {
@@ -910,7 +892,7 @@ func (a *App) startAnalysis(useCache bool) (project.Job, error) {
 				}
 				wruntime.EventsEmit(a.ctx, "analysis:stream", a.streamEvent(update))
 			}
-			result, err = analysis.RunStreaming(ctx, a.python, a.worker, p.Video, progress, a.manager.UpdatePerformance, partial)
+			result, err = analysis.RunStreaming(ctx, p.Video, progress, a.manager.UpdatePerformance, partial)
 			if err != nil {
 				// Cancelling mid-run keeps what was already recognised so the
 				// user can review and export those rounds.

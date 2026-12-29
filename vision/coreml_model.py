@@ -1,15 +1,18 @@
 """Local Core ML derivative of the pinned RallyBall weights (Apple silicon).
 
 The .mlpackage is derived from the weights, so it is never shipped: the
-desktop setup converts it once on the user's Mac. A sidecar JSON written only
-after a parity check against torch marks a package as usable; backends.py
-ignores packages without a matching sidecar and keeps the torch path.
+desktop and skill setup convert it once on the user's Mac. The canonical
+package lives at <data_dir>/models/rallyball-s1617.mlpackage and is pinned by
+the same three file hashes the Rust engine verifies. A sidecar JSON written
+only after a parity check against torch marks a package as usable by the
+Python tooling.
 
     python coreml_model.py convert --data-dir <RallyCut data dir>
     python coreml_model.py status  --data-dir <RallyCut data dir>   # ready | failed | missing
 
-Exit 0 means a verified package (or an already valid one) exists. Any failure
-writes a marker so setup does not retry the same converter / weights forever.
+Exit 0 means a verified package (or an already valid one) exists. A failure
+marker records diagnostics; setup still reports the error and lets the user
+retry.
 """
 import argparse
 import json
@@ -25,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # Bump when conversion settings change; old packages then stop matching.
 CONVERTER = 'coreml-fp16-b14-v2'
-PACKAGE = 'RallyBall-S1617.mlpackage'
+PACKAGE = 'rallyball-s1617.mlpackage'
 SIDECAR = PACKAGE + '.json'
 FAILED = PACKAGE + '.failed.json'
 # Measured on random inputs: max |diff| 2e-4, corr 0.99999.
@@ -34,7 +37,8 @@ MIN_CORRELATION = 0.999
 
 
 def derived_dir(data_dir):
-    return Path(data_dir) / 'models' / 'derived'
+    """Canonical model directory shared with the Rust engine and desktop setup."""
+    return Path(data_dir) / 'models'
 
 
 def _weights_sha256():
@@ -121,7 +125,7 @@ def _write_json(path, payload):
 
 
 def ensure(data_dir):
-    """Convert into <data_dir>/models/derived unless a verified package exists."""
+    """Convert into <data_dir>/models unless a verified package exists."""
     target_dir = derived_dir(data_dir)
     package = target_dir / PACKAGE
     if sidecar_ok(package):

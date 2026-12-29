@@ -22,21 +22,25 @@ LocalVideo(runtime.absolutePath, model.absolutePath).use { engine ->
 
 当前支持无旋转、固定分辨率、宽为 128 倍数且高为 72 倍数的 YUV420 视频，色彩可为 BT.601 / 709 / 2020、有限或全范围，8 位或 P010。缺少色彩标记时按高度 ≥720 取 BT.709，否则 BT.601。HDR（HLG / PQ）只做矩阵转换，不做色调映射。MediaCodec 由系统选取，未保证硬解；推理为 ORT CPU；先用 MediaCodec 提取首条可选音轨，按 PCM16 时间戳送入共享 Rust 冲击检测，结果 `audio_impacts` 为音频冲击数，不等于击球数。无音轨或解码失败时仅使用视觉证据，不输出此字段。仅分析本地文件，不请求网络权限。
 
-## 试用 APK 的模型准备
+## 0.8.0 共用桌面前端
 
-AAR 不请求网络权限。0.3.0 试用 APK 单独声明 INTERNET，只在用户确认下载后请求其提供的 HTTPS 直链及 HTTPS 重定向。未配置默认 ONNX 下载源，不使用原始 PyTorch 权重链接。仅支持配套模型，下载与导入均调用 `LocalVideo.verifyModel` 做固定哈希及前向自检。取消后可重新输入链接续传；不要将私有链接提交到仓库。已有模型启动时本地检查，无联网请求。
+正式安卓 APK 与桌面版共用 `frontend/src` 一套 React / TypeScript 界面，由 `engine/android/trial/MainActivity.java` 的 WebView 承载：
 
-0.4.0 增加可选 `hf-mirror.com` 镜像。仅为已获授权的公开 ONNX 仓库设置构建变量 `RALLYCUT_HF_REPO=owner/repo` 和 `RALLYCUT_HF_REVISION`（完整 40 位提交 ID），根目录文件名 `RallyBall-S1617.onnx`，再运行 `bash scripts/build-android-trial.sh`。未配置时不预填地址。勾选镜像后先请求同路径的镜像，传输或哈希失败则回到 `huggingface.co`。私有仓库不要勾选；带查询参数的地址、其他主机及 `main` 不可用于镜像。不会自动上传或创建仓库。
+- `Bridge.java` 注入与 Wails 等价的 `window.go.backend.App` 和 `window.runtime.EventsOn`，返回 JSON 字符串供前端解析；`RallyCutHost.java` 实现项目状态、时间轴编辑、文件选择与任务调度，分析与剪辑计划仍调用共享 Rust `LocalVideo`，相册导出仍调用 `MovieExport`。
+- `LocalAssets.java` 通过 `shouldInterceptRequest` 从 APK assets 提供前端，不创建本地 socket；正式 APK 不需要 `INTERNET` 权限。工作台页面是 `file:///rallycut.local/index.html`，由拦截器注入 JS bridge。预览直接播放应用私有目录里的 `file://` 副本，由系统媒体栈 seek；私有视频请求不拦截。`/media/source` 仅作回退：忽略 `Range`、返回带 `Content-Length` 的整段 200。拦截的 206 无法被 Chromium 媒体管线 seek；部分真机即使改成整段 200 仍会 `PIPELINE_ERROR_READ`。
+- 窄屏布局在 `frontend/src/mobile.css` 中适配，配色与组件和桌面一致；分析中显示扫描动画与进度，不绘制零散的实时轨迹，完成后再显示完整轨迹。
+- `scripts/build-android-trial.sh` 会先执行 `npm --prefix frontend run build` 再把 `frontend/dist` 拷入 `assets/frontend`。
 
-## 离线试用 APK（0.7.0，RallyBall S1617）
+## 正式安卓 APK（内置 RallyBall S1617）
+
+所有安卓版本只发布一个包，模型内置，不提供在线下载模型的 APK。
 
 ```sh
 ../rallyball/.venv/bin/python scripts/export_rallyball_onnx.py   # 仅首次或模型更新时
-bash scripts/build-mobile.sh android
-bash scripts/build-android-trial.sh --embed-model
+bash scripts/prepare-android-release.sh
 ```
 
-输出 `build/release/RallyCut-offline-arm64.apk`。模型按 `models/rallyball-onnx.json` 的大小和 SHA-256 核对后内置；更新模型时同步清单和 `ModelStore.SIZE`。APK 无 `INTERNET` 权限，首次启动自动准备模型。签名相同，可覆盖安装旧试用版，旧版留在应用私有目录的 BlurBall 模型会被删除。
+输出 `build/release/RallyCut-<版本>-android-arm64.apk`。模型按 `models/rallyball-onnx.json` 的大小和 SHA-256 核对后内置；更新模型时同步清单和 `ModelStore.SIZE`。APK 无 `INTERNET` 权限，首次启动自动准备模型。签名相同，可覆盖安装旧试用版，旧版留在应用私有目录的 BlurBall 模型会被删除。
 
 JNI 加载时开启 `RALLYCUT_HOTSPOTS` 和 `RALLYCUT_TABLE`，与桌面版使用相同的候选过滤。安卓端没有桌面版“前 8 分钟抽帧找球桌”的步骤，只用分析过程中识别到的球桌；没有识别到时不做球桌过滤。
 

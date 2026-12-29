@@ -92,10 +92,10 @@ func TestExplicitRecheckIgnoresSuccessfulCache(t *testing.T) {
 	p, python, _ := cachedFixture(t, events)
 	p.saveReadiness(python)
 	p.inspect = func(context.Context) (string, []CheckItem) {
-		return "", []CheckItem{{ID: "verify", Ready: false, Detail: "forward failed"}}
+		return "", []CheckItem{{ID: "python", Ready: true}, {ID: "media", Ready: true}, {ID: "packages", Ready: true}, {ID: "model", Ready: true}, {ID: "verify", Ready: false, Detail: "forward failed"}}
 	}
 	p.Detect(context.Background())
-	waitEvent(t, events, "required")
+	waitEvent(t, events, "failed")
 	p.Wait()
 	if _, err := os.Stat(p.receiptPath()); !os.IsNotExist(err) {
 		t.Fatal("failed recheck left cached success")
@@ -104,6 +104,9 @@ func TestExplicitRecheckIgnoresSuccessfulCache(t *testing.T) {
 func TestSuccessOnlyWritesReceiptAfterVerifiedRun(t *testing.T) {
 	events := make(chan State, 16)
 	p, python, _ := cachedFixture(t, events)
+	p.inspect = func(context.Context) (string, []CheckItem) {
+		return "", []CheckItem{{ID: "python", Ready: true}, {ID: "media", Ready: true}, {ID: "packages", Ready: true}, {ID: "model", Ready: true}, {ID: "verify", Ready: false, Detail: "forward failed"}}
+	}
 	p.run = func(context.Context) (string, error) { return "", errors.New("forward failed") }
 	p.Start(context.Background())
 	waitEvent(t, events, "failed")
@@ -112,6 +115,9 @@ func TestSuccessOnlyWritesReceiptAfterVerifiedRun(t *testing.T) {
 		t.Fatal("cached a failed setup")
 	}
 	p.run = func(context.Context) (string, error) { return python, nil }
+	p.inspect = func(context.Context) (string, []CheckItem) {
+		return python, []CheckItem{{ID: "media", Ready: true}, {ID: "verify", Ready: true}}
+	}
 	p.Start(context.Background())
 	waitEvent(t, events, "ready")
 	p.Wait()
@@ -164,7 +170,7 @@ func TestLocalBuildWithoutBundleCatalogStillCachesReadiness(t *testing.T) {
 	}
 	p.Boot(context.Background())
 	state := p.Status()
-	if state.State != "ready" || state.RuntimeMode != "installed" || state.Python != python {
+	if state.State != "ready" || state.RuntimeMode != "native" || state.Python != python {
 		t.Fatalf("local build did not reuse readiness: %+v", state)
 	}
 }

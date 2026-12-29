@@ -11,22 +11,23 @@ import (
 	"rallycut/backend/childproc"
 )
 
-// Standalone reports the shipped analysis path: the local Rust engine with the
-// pinned RallyBall Core ML model. Python remains available only for explicit
-// legacy comparisons (RALLYCUT_RUNTIME=python).
-func Standalone() bool { return os.Getenv("RALLYCUT_RUNTIME") != "python" }
+// Standalone reports the single shipped analysis path: the local Rust engine
+// with the pinned RallyBall Core ML model. The Python worker is no longer an
+// analysis option; setup still uses Python once to convert the local model.
+func Standalone() bool { return true }
 
-func StandaloneFiles(dataDir string) (string, string, error) {
-	engine := nativeEngine(dataDir)
-	if !CoreMLSupported() || !filepath.IsAbs(engine) {
-		return "", "", fmt.Errorf("Rust 独立模式需要 Apple Silicon 和已安装的 Rust 引擎")
-	}
-	if info, err := os.Stat(engine); err != nil || !info.Mode().IsRegular() {
-		return "", "", fmt.Errorf("Rust 引擎不可用")
-	}
-	model := filepath.Join(dataDir, "models", Model+".mlpackage")
+// CoreMLPackagePath is the canonical local derivative path shared by desktop
+// setup, the Rust engine and the skill converter.
+func CoreMLPackagePath(dataDir string) string {
+	return filepath.Join(dataDir, "models", Model+".mlpackage")
+}
+
+// VerifyCoreMLFiles checks the three pinned files of the local Core ML package.
+// It is safe to call from setup before the engine is verified.
+func VerifyCoreMLFiles(dataDir string) error {
+	model := CoreMLPackagePath(dataDir)
 	if !filepath.IsAbs(model) {
-		return "", "", fmt.Errorf("需要绝对模型路径")
+		return fmt.Errorf("需要绝对模型路径")
 	}
 	for name, digest := range map[string]string{
 		"Manifest.json":                            ManifestSHA256,
@@ -36,10 +37,24 @@ func StandaloneFiles(dataDir string) (string, string, error) {
 		path := filepath.Join(model, name)
 		data, err := os.ReadFile(path)
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
-			return "", "", fmt.Errorf("RallyBall %s 文件缺失或校验失败: %s", TrialName, path)
+			return fmt.Errorf("RallyBall %s 文件缺失或校验失败: %s", TrialName, path)
 		}
 	}
-	return engine, model, nil
+	return nil
+}
+
+func StandaloneFiles(dataDir string) (string, string, error) {
+	engine := nativeEngine(dataDir)
+	if !CoreMLSupported() || !filepath.IsAbs(engine) {
+		return "", "", fmt.Errorf("Rust 独立模式需要 Apple Silicon 和已安装的 Rust 引擎")
+	}
+	if info, err := os.Stat(engine); err != nil || !info.Mode().IsRegular() {
+		return "", "", fmt.Errorf("Rust 引擎不可用")
+	}
+	if err := VerifyCoreMLFiles(dataDir); err != nil {
+		return "", "", err
+	}
+	return engine, CoreMLPackagePath(dataDir), nil
 }
 func VerifyStandalone(parent context.Context, dir string) error {
 	engine, model, err := StandaloneFiles(dir)

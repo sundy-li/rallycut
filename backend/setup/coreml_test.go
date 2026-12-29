@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"rallycut/backend/analysis"
-	"rallycut/vision"
 )
 
 // TestCoreMLConversionWithRealRuntime converts the pinned weights with a real
@@ -21,7 +20,8 @@ func TestCoreMLConversionWithRealRuntime(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("RALLYCUT_DATA_DIR", dir)
-	worker, err := vision.Install(filepath.Join(dir, "worker"))
+	// The converter is a one-time local tool, no longer an embedded worker.
+	worker, err := filepath.Abs(filepath.Join("..", "..", "vision", "coreml_model.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,9 @@ func TestCoreMLConversionWithRealRuntime(t *testing.T) {
 	}
 	before := analysis.BackendIdentity(dir)
 	start := time.Now()
-	p.ensureCoreML(ctx, python, "")
+	if err := p.ensureCoreML(ctx, python, ""); err != nil {
+		t.Fatal(err)
+	}
 	t.Logf("conversion took %s", time.Since(start).Round(time.Second))
 	if got := analysis.CoreMLStatus(ctx, python, worker, dir); got != "ready" {
 		t.Fatalf("after conversion status %q", got)

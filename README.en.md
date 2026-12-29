@@ -50,11 +50,11 @@ Then just ask, for example, “find the rallies in ~/Videos/match.mp4 and export
 
 ## Getting started
 
-1. [Download the installer](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.5) and follow the [install guide](docs/getting-started.en.md) for first-run setup.
+1. [Download the installer](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.6) and follow the [install guide](docs/getting-started.en.md) for first-run setup.
 2. Create a project → import a video → analyze and review the rallies.
 3. In the export bar, tick “Ball trajectory” and “Rally numbers”, then export.
 
-Videos are processed on your computer and never uploaded. This is an early preview. **Source code and installers are public; no invitation or sign-in is needed to browse or download.** macOS comes first; Windows support is experimental. The full Windows installer bundles its dependencies and only downloads the model after you confirm; on macOS the app prepares a private environment after you confirm. You do not need to install Python or FFmpeg. Installers are not yet signed by a registered publisher or notarized by Apple, and automatic results still need a human review.
+Videos are processed on your computer and never uploaded. This is an early preview. **Source code and installers are public; no invitation or sign-in is needed to browse or download.** Automatic analysis currently works on Apple Silicon and the official Android APK with the model built in. Windows and Intel Macs can install the app, but local detection is not wired up yet. Installers are not yet signed by a registered publisher or notarized by Apple, and automatic results still need a human review.
 
 The app interface is currently in Chinese.
 

@@ -13,6 +13,36 @@ const state = (overrides: Partial<SetupState> = {}): SetupState => ({
 });
 
 describe("setupSteps", () => {
+  it("shows only native media, model and verification steps", () => {
+    const steps = setupSteps(
+      state({
+        state: "required",
+        runtime_mode: "native",
+        step: "check",
+        checks: [
+          { id: "media", label: "media", ready: true },
+          { id: "model", label: "model", ready: false },
+          { id: "verify", label: "verify", ready: false },
+        ],
+      }),
+    );
+    expect(steps.map((s) => s.id)).toEqual(["media", "model", "verify"]);
+    expect(steps.map((s) => s.status)).toEqual(["done", "pending", "pending"]);
+    expect(steps.some((s) => s.label.includes("Python"))).toBe(false);
+  });
+
+  it("maps converter preparation substeps onto the native model step", () => {
+    const steps = setupSteps(
+      state({
+        state: "running",
+        runtime_mode: "native",
+        step: "packages",
+        checks: [{ id: "media", label: "media", ready: true }],
+      }),
+    );
+    expect(steps.map((s) => s.status)).toEqual(["done", "active", "pending"]);
+  });
+
   it("summarizes installed components and requests only the missing model", () => {
     const steps = setupSteps(
       state({

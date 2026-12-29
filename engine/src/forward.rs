@@ -113,6 +113,7 @@ impl Forward {
                     None => None,
                 };
                 let table = std::env::var("RALLYCUT_TABLE").as_deref() == Ok("1");
+                let dump_l0 = std::env::var_os("RALLYCUT_DUMP_L0").filter(|p| !p.is_empty()).is_some();
                 // A user-marked table is shown live; automatic tables only after validation.
                 let live_table: Vec<f64> = std::env::var("RALLYCUT_TABLE_BOUNDS").ok().filter(|_| table)
                     .and_then(|v| v.split(',').map(|x| x.trim().parse().ok()).collect::<Option<Vec<f64>>>())
@@ -143,8 +144,10 @@ impl Forward {
                             if g.shot!=shot {cuts.push(g.start);shot=g.shot;}
                             if let Some(d)=&mut dump {writeln!(d,"{}",serde_json::json!([t,g.shot,g.start,row]))?;}
                             // Table bounds (RALLYCUT_TABLE=1) are only used to filter candidates after the run.
-                            if table {
+                            if table || dump_l0 {
                                 stats.log.push((*t,g.shot,g.start,g.bounds.clone(),row.clone()));
+                            }
+                            if table {
                                 let plain=Geometry{shot:g.shot,start:g.start,..Default::default()};
                                 stats.session.observe(*t,&plain,row)?;
                             } else {
@@ -160,11 +163,18 @@ impl Forward {
                                     rallies=stats.session.preview(t,cuts.clone());
                                     refresh=Instant::now()+now.elapsed()*30;
                                 }
-                                let rows:Vec<_>=stats.session.accepted()[sent..].iter().map(|r|r.wire(false)).collect();
-                                sent=stats.session.accepted().len();
-                                let mut out=std::io::stdout().lock();
-                                writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"progress","progress":(t/duration).min(0.99),"message":"Rust / Core ML"}))?;
-                                writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"candidates","processed_seconds":t,"rallies":rallies,"tracks":rows,"table_bounds":live_table}))?;out.flush()?;
+                                if std::env::var("RALLYCUT_SKILL_PROGRESS").as_deref() == Ok("1") {
+                                    // Portable skill: progress on stderr, compact JSON on stdout.
+                                    let mut out=std::io::stderr().lock();
+                                    writeln!(out,"{}",serde_json::json!({"type":"progress","progress":(t/duration).min(0.99),"message":"Rust 引擎推理"}))?;
+                                    out.flush()?;
+                                } else {
+                                    let rows:Vec<_>=stats.session.accepted()[sent..].iter().map(|r|r.wire(false)).collect();
+                                    sent=stats.session.accepted().len();
+                                    let mut out=std::io::stdout().lock();
+                                    writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"progress","progress":(t/duration).min(0.99),"message":"Rust / Core ML"}))?;
+                                    writeln!(out,"{}",serde_json::json!({"protocol_version":1,"job_id":id,"type":"candidates","processed_seconds":t,"rallies":rallies,"tracks":rows,"table_bounds":live_table}))?;out.flush()?;
+                                }
                             }
                         }
                         if preview {

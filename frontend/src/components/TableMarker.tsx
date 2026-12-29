@@ -25,11 +25,11 @@ export default function TableMarker({ aspect, onSave, onCancel }: Props) {
   const [points, setPoints] = useState<{ x: number; y: number }[]>([]);
   const bounds = cornersToBounds(points);
 
-  function add(e: React.MouseEvent<SVGSVGElement>) {
+  function add(clientX: number, clientY: number) {
     if (points.length >= 4 || !svg.current) return;
     const matrix = svg.current.getScreenCTM();
     if (!matrix) return;
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    const p = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
     if (p.x < 0 || p.x > 1000 || p.y < 0 || p.y > height) return;
     setPoints([...points, { x: p.x / 1000, y: p.y / height }]);
   }
@@ -43,7 +43,11 @@ export default function TableMarker({ aspect, onSave, onCancel }: Props) {
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label="标记球桌四个角"
-        onClick={add}
+        onPointerDown={(event) => {
+          if (event.button !== 0 && event.pointerType === "mouse") return;
+          event.preventDefault();
+          add(event.clientX, event.clientY);
+        }}
       >
         {points.length > 1 && (
           <polygon
@@ -79,13 +83,13 @@ export default function TableMarker({ aspect, onSave, onCancel }: Props) {
         ) : (
           <span>四个角太近，请重新标记</span>
         )}
-        <button className="text-button" disabled={!bounds} onClick={() => bounds && onSave(bounds)}>
+        <button type="button" className="text-button" disabled={!bounds} onClick={() => bounds && onSave(bounds)}>
           保存球桌
         </button>
-        <button className="text-button" disabled={!points.length} onClick={() => setPoints([])}>
+        <button type="button" className="text-button" disabled={!points.length} onClick={() => setPoints([])}>
           重新标记
         </button>
-        <button className="text-button" onClick={onCancel}>
+        <button type="button" className="text-button" onClick={onCancel}>
           取消
         </button>
       </div>

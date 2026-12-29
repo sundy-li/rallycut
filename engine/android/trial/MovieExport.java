@@ -22,7 +22,8 @@ final class MovieExport implements Transformer.Listener {
     private final ContentResolver resolver;
     private final Executor io;
     private final Callback callback;
-    private final Transformer transformer;
+    private final Context context;
+    private Transformer transformer;
     private final File temp;
     private long expectedMs;
     private Uri input;
@@ -31,15 +32,20 @@ final class MovieExport implements Transformer.Listener {
 
     MovieExport(Context context, Executor io, Callback callback) throws IOException {
         this.io=io;
+        this.context=context;
         this.callback=callback;
         resolver=context.getContentResolver();
-        transformer=new Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(this).build();
         temp=File.createTempFile("rally-", ".mp4", context.getCacheDir());
     }
+    /** Media3 requires Transformer to be created and used on one application thread. */
     void start(Uri source, JSONArray segments) {
+        ui.post(()->startOnUi(source,segments));
+    }
+    private void startOnUi(Uri source, JSONArray segments) {
         input=source;
         try {
+            transformer=new Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(this).build();
             List<EditedMediaItem> items=new ArrayList<>();
             for(int i=0;i<segments.length();i++) {
                 JSONObject segment=segments.getJSONObject(i);
@@ -64,11 +70,13 @@ final class MovieExport implements Transformer.Listener {
         ui.postDelayed(this::tick,250);
     }
     void cancel(){
-        if(finished)return;
         cancelled=true;
-        if(!copying){
-            try { transformer.cancel(); } finally { finish("已取消导出"); }
-        }
+        ui.post(()->{
+            if(finished)return;
+            if(!copying){
+                try { if(transformer!=null)transformer.cancel(); } finally { finish("已取消导出"); }
+            }
+        });
     }
     private void finish(String message){
         if(finished)return;

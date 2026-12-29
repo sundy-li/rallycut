@@ -1,6 +1,6 @@
 # 回合准确率回测（私有标注库 + L0 检测缓存）
 
-分析分三层：L0 检测（解码、切镜 / 可选几何、球模型、声音冲击，最慢）→ L1 跟踪（`visual.update_tracks`）→ L2 回合规则（`rally_*`、`play_area`）。绝大多数优化只改 L1 / L2，所以 L0 只新鲜推理一次并缓存，之后的回测在缓存上重放，全部标注视频几秒到几十秒。
+分析分三层：L0 检测（解码、切镜 / 可选球桌、球模型、声音冲击，最慢）→ L1 跟踪 → L2 回合规则。绝大多数优化只改 L1 / L2，所以 L0 只新鲜推理一次并缓存，之后的回测在缓存上重放，全部标注视频几秒到几十秒。
 
 ## 标注库
 
@@ -27,9 +27,9 @@ rallycut-labels/
 
 ## L0 缓存
 
-`headless.py analyze --dump-l0 <path>` 在新鲜推理时写出每个送入模型的帧的 PTS、镜头快照（含可选几何）、原始模型点，以及最终镜头状态、切镜、几何分段、声音冲击（gzip JSON，30 fps 的 50 分钟视频约 1–3 MB）。`detection_cache.replay` 把它按原顺序喂给 `neural_analysis.TrackingStage`——新鲜分析也用同一个类，所以未改代码时重放结果与新鲜推理逐项相同（单测 `test_l0_cache_replay_reproduces_the_fresh_result`；`eval cache` 对真实视频再核对一次，不一致的缓存不会被使用）。
+`just eval cache` 用 Rust 引擎新鲜推理，并通过 `RALLYCUT_DUMP_L0` 写出每个得分帧的 PTS、镜头、球桌框和原始模型点，以及切镜与声音冲击。`detection_cache.replay` 调用 `rallycut-engine --replay-l0`，走与新鲜分析相同的 Session、固定亮点过滤和球桌候选过滤，所以未改代码时重放结果与新鲜推理逐项相同（`eval cache` 对真实视频核对一次，不一致的缓存不会被使用）。
 
-缓存摘要覆盖：模型名、权重 SHA、设备、精度、batch、解码器、table_mode、是否有声音，以及 L0 源码（`pretrained`、`backends`、`coreml_model`、`video_decode`、`shot_boundary`、`table_locator`、`table_jump`、`net_geometry`、`audio_features`、`inference_pipeline`、RallyBall 网络、`DetectionRun`、`visual.find_table`）。这些变了，缓存自动失效，需要重新 `eval cache`；不会静默用旧缓存。
+缓存摘要覆盖：模型名、Core ML 权重 SHA、设备、精度、batch、解码器、table_mode、是否有声音，以及 L0 源码（见 `vision/detection_cache.py` 的 `L0_SOURCES`）。这些变了，缓存自动失效，需要重新 `eval cache`；不会静默用旧缓存。旧的 Python L0（format version 1）全部失效。
 
 | 改动 | 回测 |
 |---|---|
@@ -45,7 +45,7 @@ export RALLYCUT_LABELS_DIR=~/Documents/生活/video/rallycut-labels   # 用户�
 just eval status                       # 视频、标注、缓存状态
 just eval import <项目.json> --id <id> [--covered 0-430 --covered 1200-1800] [--view side]
                                        # 从 RallyCut 项目导入人工回合（manual-* 与 edited=true）
-just eval cache                        # 缺缓存的视频做一次新鲜推理（默认 torch / MPS / FP32）
+just eval cache                        # 缺缓存的视频做一次新鲜推理（Rust 引擎 / Core ML FP16）
 just eval run                          # 重放 + 打分 + 报告
 just eval run --save-baseline v15      # 保存基线
 just eval run --compare v15 --gate     # 与基线逐项对比；任一视频 F1 降 >0.02 或召回下降则失败
@@ -65,6 +65,17 @@ RallyBall S1617（2026-12-28）：Python 流程改用 S1617，规则不变，Cor
 | 合计 | 210/3/8，F1 0.974 | 202/10/16，F1 0.940 |
 
 `full-frame-v18` 起，Python 流程在 `TrackingStage` 中加入与桌面版同规则同常数的固定亮点过滤（`vision/hotspots.py`，`hotspots-v1`：30 秒内同一位置附近已有 12 帧出现候选则丢弃）。S1617 缓存重放合计 203/8/15，F1 0.946，没有视频变差，基线存为 `s1617-v18`。Python 流程仍没有桌面版的球桌候选过滤，两端结果不同：同一 demo 桌面版为 3 个较完整回合，Python 只识别出片段（旧模型也是如此）。
+
+Rust 引擎 L0（2026-12-29）：Python 分析入口删除后，`eval cache` 改为 Rust 引擎新鲜推理 + `--replay-l0`。公开 demo 879 帧重放与新鲜推理的回合 / 轨迹 / 事件一致。标注库 5 个有原片的 dev 视频（`fzd` 仍缺失）第一次 Rust 重放成绩如下，这是新路径的独立成绩，先原样记录，不与 `s1617-v18` 混成一次规则对比：
+
+| 视频 | Rust L0 重放 |
+|---|---|
+| 0041 | 113/4/9 |
+| 0043 | 16/0/0 |
+| 0044 | 31/2/2 |
+| 0045 | 25/2/1 |
+| he | 15/3/6 |
+| 合计 | 200/11/18，F1 0.932 |
 
 ## 纪律
 

@@ -58,15 +58,3 @@ func nativeInput(v project.Video) bool {
 	return false
 }
 
-func workerEnvironment(v project.Video, model string) ([]string, bool) {
-	env := PythonEnv()
-	if _, explicit := os.LookupEnv("RALLYCUT_NATIVE_ENGINE"); explicit {
-		return env, os.Getenv("RALLYCUT_NATIVE_ENGINE") != ""
-	}
-	if model == Model && nativeInput(v) && os.Getenv("RALLYCUT_DECODER") == "" {
-		if path := nativeEngine(os.Getenv("RALLYCUT_DATA_DIR")); path != "" {
-			return append(env, "RALLYCUT_NATIVE_ENGINE="+path), true
-		}
-	}
-	return env, false
-}

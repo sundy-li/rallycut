@@ -2,24 +2,30 @@
 
 中文 · [English](releases.en.md)
 
-## v0.1.0-alpha.5 · 项目交给 AI 剪辑，Apple Silicon 本地分析加速
+## v0.1.0-alpha.6 · 桌面改用 Rust 本地分析，安卓正式包内置模型
 
-[下载本版](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.5)
+[下载本版](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.6)
 
-- 在导出栏点“复制给 AI”，把项目路径和命令交给装有 `rallycut` skill 的 agent。无需重新分析，就可以先看剪辑计划，再按回合、数量和前后缓冲导出。
-- Apple Silicon 在本机转换并校验 Core ML 模型，通过后使用子进程推理；不可用时继续使用 MPS。长视频的实时回合预览不再频繁全量重算。这些是速度优化，不代表切分准确率提高。
-- 模型下载支持镜像和重试，始终校验大小和 SHA-256；模型权重不在应用和 skill 包内。准备页和设置可查看构建版本。
-- 修复导出叠加开关被重置的问题。桌面端可在系统保存对话框确认后替换已有成片；skill 需要显式 `--overwrite`。原片始终不能覆盖。
+- 桌面和 skill 分析改为本机 Rust 引擎。Apple Silicon 使用本机转换并校验后的 Core ML 模型，不再走 Python 分析 worker。
+- 安卓只发布一个正式 APK：`RallyCut-0.1.0-alpha.6-android-arm64.apk`。RallyBall S1617 已内置，首次启动自动准备模型，不联网下载模型，也不再提供在线下载模型的安卓包。
+- 安卓与桌面共用同一套工作台界面。修复识别后预览失败、球桌四点标记后保存／重标／取消无法点击，以及部分变更接口返回状态不完整的问题。
+- 球检测继续对整帧推理，不依赖先找到球桌。没有可信几何时不会编造出界或触网。
+
+### 当前限制
+
+- **自动分析目前只在 Apple Silicon Mac 和本版安卓 APK 上接通。** Windows x64、Windows 11 ARM 模拟和 Intel Mac 仍提供安装包，可导入、预览和导出已有项目，但不能完成本版本机模型分析。不要把 Windows 准备页或安装器内的 Python 环境当成分析已可用。
+- 自动识别的回合仍需人工复核。安装包未正式签名或经 Apple 公证。
 
 ### 下载与升级
 
 | 用途 | Release 附件 |
 | --- | --- |
-| macOS（Apple Silicon / Intel） | `RallyCut-0.1.0-alpha.5-macos-universal.zip` |
-| Windows x64（推荐） | `RallyCut-0.1.0-alpha.5-windows-amd64-setup.exe` |
-| Windows x64 免安装 | `RallyCut-0.1.0-alpha.5-windows-amd64.exe` 和 `RallyCut-runtime-windows-amd64.zip` 放在同一目录 |
-| Agent skill | `rallycut-skill-0.1.0-alpha.5.skill`，校验值在 `SHA256SUMS-macos.txt` |
+| macOS（Apple Silicon 分析；Intel 见上方限制） | `RallyCut-0.1.0-alpha.6-macos-universal.zip` |
+| Windows x64（推荐，分析尚未接通） | `RallyCut-0.1.0-alpha.6-windows-amd64-setup.exe` |
+| Windows x64 免安装 | `RallyCut-0.1.0-alpha.6-windows-amd64.exe` 和 `RallyCut-runtime-windows-amd64.zip` 放在同一目录 |
+| Android arm64（内置模型） | `RallyCut-0.1.0-alpha.6-android-arm64.apk`，校验值在 `SHA256SUMS-android.txt` |
+| Agent skill | `rallycut-skill-0.1.0-alpha.6.skill`，校验值在 `SHA256SUMS-macos.txt` |
 
-升级前退出旧应用、备份项目，无需删除用户数据。安装包未正式签名或经 Apple 公证；Windows 包不是原生 ARM64。自动识别的回合仍需人工复核。
+升级前退出旧应用、备份项目，无需删除用户数据。Windows 包不是原生 ARM64。安卓需允许安装该来源的应用；覆盖安装旧试用版前先确认签名一致。
 
 [安装指南](getting-started.zh-CN.md) · [常见问题](faq.zh-CN.md)

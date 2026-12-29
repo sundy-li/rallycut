@@ -6,7 +6,6 @@ import (
 	"rallycut/backend/analysis"
 	"rallycut/backend/media"
 	"rallycut/backend/project"
-	"rallycut/vision"
 	"testing"
 	"time"
 )
@@ -18,20 +17,15 @@ func TestRealObservedPerformance(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	python := analysis.Python("")
-	worker, err := vision.Install(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !analysis.CheckModel(python, worker) {
-		t.Skip("install verified local model / torch")
+	if err := analysis.VerifyStandalone(ctx, os.Getenv("RALLYCUT_DATA_DIR")); err != nil {
+		t.Skip("install verified local Rust engine / Core ML package:", err)
 	}
 	video, err := media.Inspect(ctx, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshots := []project.Performance{}
-	result, err := analysis.RunObserved(ctx, python, worker, video, func(float64, string) {}, func(p *project.Performance) { snapshots = append(snapshots, *p) })
+	result, err := analysis.RunObserved(ctx, video, func(float64, string) {}, func(p *project.Performance) { snapshots = append(snapshots, *p) })
 	if err != nil {
 		t.Fatal(err)
 	}

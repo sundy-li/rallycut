@@ -10,7 +10,7 @@
 
 ### Android offline trial
 
-安卓端只使用自训的 RallyBall S1617（`models/rallyball-onnx.json`，1,049,912 字节，由 `scripts/export_rallyball_onnx.py` 从 `rallyball-s1617.pth` 导出）。维护者已确认该模型可随安卓 APK 分享。`scripts/build-android-trial.sh --embed-model` 按清单的大小和 SHA-256 核对后内置。
+安卓端只使用自训的 RallyBall S1617（`models/rallyball-onnx.json`，1,049,912 字节，由 `scripts/export_rallyball_onnx.py` 从 `rallyball-s1617.pth` 导出）。维护者已确认该模型可随安卓 APK 分享。正式安卓包 `scripts/build-android-trial.sh` 按清单的大小和 SHA-256 核对后内置，不提供在线下载模型的 APK。
 
 训练来源记录：S1617 的训练谱系包含 OpenTTGames 标注（[OSAI](https://lab.osai.ai/)，CC BY-NC-SA 4.0，非商用）、用户自有录像，以及 BlurBall 教师标签。商用或正式发布前需复核 OpenTTGames 的非商用条款。
 

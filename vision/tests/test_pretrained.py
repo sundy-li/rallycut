@@ -75,13 +75,17 @@ class PretrainedAdapterTests(unittest.TestCase):
         self.assertEqual((report['tp'],report['fp'],report['fn'],report['true_negative_frames'],report['excluded_uncertain_frames']),(1,1,1,1,1))
 
     def test_missing_weights_returns_error_without_classical_fallback(self):
-        worker=Path(__file__).resolve().parents[1]/'worker.py'
-        request={'protocol_version':1,'type':'analyze','job_id':'missing-model','video_path':'never-read.mp4','duration':10,'config':{'detector':MODEL}}
-        result=subprocess.run([sys.executable,worker],input=json.dumps(request)+'\n',capture_output=True,text=True,env={**os.environ,'RALLYCUT_MODEL_PATH':'/no-such-rallycut-model.pth'})
-        self.assertEqual(result.returncode,1)
-        events=[json.loads(line) for line in result.stdout.splitlines()]
-        self.assertEqual(events[-1]['type'],'error')
-        self.assertFalse(any(event['type']=='result' for event in events))
+        from pretrained import locate_weights
+        previous = os.environ.get('RALLYCUT_MODEL_PATH')
+        os.environ['RALLYCUT_MODEL_PATH'] = '/no-such-rallycut-model.pth'
+        try:
+            with self.assertRaisesRegex(ValueError, '不存在'):
+                locate_weights()
+        finally:
+            if previous is None:
+                os.environ.pop('RALLYCUT_MODEL_PATH', None)
+            else:
+                os.environ['RALLYCUT_MODEL_PATH'] = previous
 
     @unittest.skipUnless(os.getenv('RALLYCUT_RUN_MODEL_TESTS')=='1','explicit opt-in for real local weights')
     def test_safe_checkpoint_strict_load_and_finite_inference(self):

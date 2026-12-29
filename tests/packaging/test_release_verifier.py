@@ -4,8 +4,21 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+import zipfile
 
 API = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/verify_release.py'))
+ROOT = Path(__file__).resolve().parents[2]
+ONNX = ROOT / 'models/derived/RallyBall-S1617.onnx'
+
+
+def write_apk(path, model_bytes=None, internet=False):
+    with zipfile.ZipFile(path, 'w') as archive:
+        manifest = b'<manifest/>'
+        if internet:
+            manifest += 'android.permission.INTERNET'.encode('utf-16le')
+        archive.writestr('AndroidManifest.xml', manifest)
+        if model_bytes is not None:
+            archive.writestr('assets/models/RallyBall-S1617.onnx', model_bytes)
 
 
 class ReleaseVerifierTests(unittest.TestCase):
@@ -18,8 +31,11 @@ class ReleaseVerifierTests(unittest.TestCase):
         self.win = [f'RallyCut-{self.version}-windows-amd64.exe',
                     f'RallyCut-{self.version}-windows-amd64-setup.exe',
                     'RallyCut-runtime-windows-amd64.zip', 'runtime-bundle.json']
+        self.android = [f'RallyCut-{self.version}-android-arm64.apk']
         for name in self.mac + self.win:
             (self.root / name).write_bytes(name.encode())
+        model = ONNX.read_bytes() if ONNX.is_file() else b'missing-model'
+        write_apk(self.root / self.android[0], model)
         runtime = self.root / self.win[2]
         spec = {'id': f'windows-x64-{self.version}', 'filename': runtime.name,
                 'sha256': API['sha256'](runtime), 'bytes': runtime.stat().st_size}
@@ -27,7 +43,7 @@ class ReleaseVerifierTests(unittest.TestCase):
         self.checksums()
 
     def checksums(self):
-        for platform, names in [('macos', self.mac), ('windows', self.win)]:
+        for platform, names in [('macos', self.mac), ('windows', self.win), ('android', self.android)]:
             (self.root / f'SHA256SUMS-{platform}.txt').write_text(''.join(
                 f"{API['sha256'](self.root/name)}  {name}\n" for name in names))
 
@@ -35,6 +51,8 @@ class ReleaseVerifierTests(unittest.TestCase):
         API['verify'](self.root, self.version)
 
     def test_complete_release(self):
+        if not ONNX.is_file():
+            self.skipTest('pinned Android ONNX is required for a complete release fixture')
         self.verify()
 
     def test_local_build_runtime_id_matches_current_download(self):
@@ -72,6 +90,12 @@ class ReleaseVerifierTests(unittest.TestCase):
         spec = json.loads(path.read_text())
         spec['platforms']['windows/amd64']['id'] = 'windows-x64-old-version'
         path.write_text(json.dumps(spec))
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_android_apk_without_model_rejected(self):
+        write_apk(self.root / self.android[0], None)
         self.checksums()
         with self.assertRaises(ValueError):
             self.verify()

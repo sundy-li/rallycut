@@ -1,0 +1,349 @@
+/* Shared analysis feedback and narrow-screen layout for desktop + Android. */
+
+.analysis-scan {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.analysis-scan-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 32%,
+    color-mix(in srgb, var(--accent) 14%, transparent) 48%,
+    color-mix(in srgb, var(--accent) 26%, transparent) 50%,
+    color-mix(in srgb, var(--accent) 14%, transparent) 52%,
+    transparent 68%
+  );
+  background-size: 240% 100%;
+  animation: analysis-sweep 2.4s ease-in-out infinite;
+}
+
+.analysis-scan::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--accent),
+    #ffbd68,
+    transparent
+  );
+  background-size: 50% 100%;
+  animation: analysis-glide 1.8s ease-in-out infinite;
+}
+
+.analysis-scan-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 12px;
+  padding: 8px 14px;
+  border: 1px solid #3d4d34;
+  border-radius: 6px;
+  background: #141c19e6;
+  color: var(--accent);
+  box-shadow: 0 8px 24px #00000055;
+  backdrop-filter: blur(4px);
+  animation: analysis-card-in 220ms ease-out;
+}
+
+.analysis-scan-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.analysis-scan-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.analysis-scan-copy span {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #d1e2c8;
+}
+
+@keyframes analysis-sweep {
+  from {
+    background-position: 160% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+
+@keyframes analysis-glide {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+
+@keyframes analysis-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Android / phone layout: same components and palette as the desktop workbench,
+   stacked into a single scrollable column with touch-friendly controls. */
+@media (max-width: 820px) {
+  html,
+  body,
+  #root {
+    height: auto;
+    min-height: 100%;
+  }
+  body {
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-text-size-adjust: 100%;
+  }
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .app-header {
+    height: auto;
+    min-height: 46px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    gap: 4px 6px;
+  }
+  .brand {
+    font-size: 13px;
+  }
+  .header-middle {
+    display: flex;
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+    font-size: 10px;
+    gap: 6px;
+    min-width: 0;
+  }
+  .header-project {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 46vw;
+  }
+  .header-actions {
+    margin-left: auto;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .header-actions .button.compact,
+  .header-actions .icon-button {
+    min-height: 34px;
+    min-width: 34px;
+    justify-content: center;
+  }
+  .header-actions .offline,
+  .header-divider,
+  .header-actions .quit-button {
+    display: none;
+  }
+  .side-rail {
+    display: none;
+  }
+  .workspace {
+    margin-left: 0;
+    padding: 8px;
+    height: auto;
+    overflow: visible;
+    gap: 8px;
+  }
+  .studio-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: none;
+    min-height: 0;
+  }
+  .main-column,
+  .side-panel {
+    overflow: visible;
+    min-height: 0;
+  }
+  .source-bar {
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .source-list {
+    min-height: 38px;
+  }
+  .source-actions {
+    justify-content: flex-end;
+  }
+  .source-actions .small-button,
+  .source-actions .icon-button {
+    min-height: 34px;
+  }
+  .video-panel {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+    max-height: 48vh;
+  }
+  .video-panel video {
+    width: 100%;
+    height: 100%;
+  }
+  .player-tip,
+  .overlay-controls {
+    flex-wrap: wrap;
+    white-space: normal;
+    max-width: 100%;
+  }
+  .table-marker-bar {
+    top: auto;
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    width: auto;
+  }
+  .empty-video {
+    padding: 12px;
+  }
+  .player-toolbar {
+    height: auto;
+    min-height: 42px;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .player-toolbar .icon-button,
+  .player-tip {
+    min-height: 34px;
+  }
+  .seek-bar {
+    height: 24px;
+  }
+  .seek-rail {
+    height: 6px;
+  }
+  .timeline-panel {
+    padding: 8px 10px;
+  }
+  .side-panel {
+    max-height: none;
+  }
+  .rallies-panel {
+    max-height: none;
+    overflow: visible;
+  }
+  .rally-card,
+  .rallies-actions button {
+    min-height: 36px;
+  }
+  .job-panel {
+    padding: 8px 10px;
+  }
+  .export-bar {
+    flex-direction: column;
+    align-items: stretch;
+    height: auto;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .export-summary > div {
+    min-width: 0;
+  }
+  .export-summary strong {
+    display: block;
+    font-size: 12px;
+  }
+  .export-summary > div > span {
+    flex-wrap: wrap;
+    line-height: 1.6;
+    gap: 3px 6px;
+  }
+  .export-overlays {
+    margin: 0;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .export-bar > .button.primary {
+    width: 100%;
+    justify-content: center;
+    min-height: 42px;
+  }
+  .modal-backdrop {
+    align-items: flex-start;
+    padding: 14px 10px;
+    overflow-y: auto;
+  }
+  .help-modal,
+  .settings-modal,
+  .shortcuts-modal {
+    max-width: 100%;
+    max-height: none;
+    margin: auto 0;
+  }
+  .project-home-main {
+    padding: 16px 12px;
+  }
+  .project-home-intro h1 {
+    font-size: 22px;
+  }
+  .project-home-actions {
+    flex-wrap: wrap;
+  }
+  .analysis-scan-content {
+    margin: 0 8px 8px;
+    padding: 7px 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-header {
+    padding: 6px;
+  }
+  .header-middle .save-status {
+    display: none;
+  }
+  .brand strong {
+    font-size: 12px;
+  }
+  .source-name > strong {
+    font-size: 11px;
+  }
+  .source-actions .fresh-analysis-button {
+    display: none;
+  }
+  .analysis-scan-copy strong {
+    font-size: 11px;
+  }
+  .analysis-scan-copy span {
+    font-size: 9px;
+  }
+}

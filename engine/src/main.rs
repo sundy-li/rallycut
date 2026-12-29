@@ -15,7 +15,9 @@ mod native;
 #[cfg(any(feature = "coreml", feature = "ort"))]
 use rallycut_core::peaks;
 mod hwdec;
+mod l0;
 mod pool;
+mod skill;
 
 use rallycut_core::affine::rgb_chw;
 
@@ -150,6 +152,12 @@ fn main() -> Result<()> {
         println!("{:?}", audio::impacts(wav.as_ref())?);
         return Ok(());
     }
+    if path == "--replay-l0" {
+        let dump = args.next().context("expected L0 dump path")?;
+        serde_json::to_writer(std::io::stdout().lock(), &l0::replay_path(&dump)?)?;
+        println!();
+        return Ok(());
+    }
     let limit: f64 = args.next().context("expected seconds")?.parse()?;
     let mode = args
         .next()
@@ -166,7 +174,8 @@ fn main() -> Result<()> {
     }
     let portable = mode == "portable";
     let desktop = mode == "desktop";
-    let standalone = mode == "local" || desktop;
+    let skill = mode == "skill";
+    let standalone = mode == "local" || desktop || skill;
     // CPU-only evaluation: decode, camera cuts and Rust table calibration, one JSON line per geometry change.
     let table_only = mode == "table";
     // Opt-in Rust table calibration for local/desktop (RALLYCUT_TABLE=1); `table` mode always uses it.
@@ -174,6 +183,8 @@ fn main() -> Result<()> {
     #[cfg(any(feature = "coreml", feature = "ort"))]
     let job = if desktop {
         Some(std::env::var("RALLYCUT_JOB_ID")?)
+    } else if skill {
+        Some("skill".to_string())
     } else {
         None
     };
@@ -260,7 +271,7 @@ fn main() -> Result<()> {
     let (ow, oh) = match mode.as_str() {
         "decode" | "bgr" | "affine" | "chw" | "batch" | "fp32" | "parallel" | "serial"
         | "points" | "autonomous" | "geometry" | "stream" | "portable" | "local" | "desktop"
-        | "table" => (w, h),
+        | "skill" | "table" => (w, h),
         "small" => {
             ensure!(w * 9 == h * 16, "small benchmark requires 16:9");
             (512, 288)
@@ -573,7 +584,7 @@ fn main() -> Result<()> {
                     seed,
                     manual.is_some(),
                     &result,
-                    |s| s.finish(limit, cut_times, impacts, gap),
+                    |s| s.finish(limit, cut_times.clone(), impacts.clone(), gap),
                 )?;
                 let applied = filtered.is_some();
                 if applied {
@@ -594,11 +605,40 @@ fn main() -> Result<()> {
                 }
                 result["table_filter"] = json!({"seed": seed, "manual": manual.is_some(), "coverage": coverage, "applied": applied});
             }
+            if let Some(path) = std::env::var_os("RALLYCUT_DUMP_L0").filter(|p| !p.is_empty()) {
+                l0::write(
+                    path,
+                    &l0::Document {
+                        format: l0::FORMAT.into(),
+                        version: l0::VERSION,
+                        duration: limit,
+                        impacts: impacts.clone(),
+                        cuts: cut_times.clone(),
+                        seed,
+                        manual: manual.is_some(),
+                        table,
+                        gap,
+                        log: stats.log.clone(),
+                        decoded_frames: pts.len(),
+                        hardware_decode: hw_used,
+                    },
+                )?;
+            }
             if let Some(id) = job {
                 let elapsed = start.elapsed().as_secs_f64();
                 let model = std::env::var("RALLYCUT_DESKTOP_MODEL")?;
                 let weights = std::env::var("RALLYCUT_DESKTOP_WEIGHTS")?;
                 let info = json!({"method":model,"weights_sha256":weights,"implementation":"rust-local-v1","device":"coreml","precision":"fp16","batch_size":4,"decoder":"rust-ffmpeg","hardware_decode":hw_used,"decode_format":"rust-ffmpeg-bgr24","elapsed_seconds":elapsed,"decoded_frames":pts.len(),"sampled_frames":result["sampled_frames"],"track_count":result["tracks"].as_array().unwrap().len(),"detection_frames":result["detection_frames"],"camera_cuts":cuts.len(),"scene_changes":cuts.len(),"audio_impacts":audio_count,"table_mode":if table_used.is_empty() {"off"} else {"optional"},"table_bounds":table_used,"geometry_available":false,"rally_events":result["rally_events"],"warnings":["Rust 独立模式未启用桌面几何，不判断触网或出界。"]});
+                if skill {
+                    let doc = crate::skill::document(
+                        crate::skill::source()?, &result, &model, &weights, elapsed,
+                        pts.len(), hw_used, audio_count, cuts.len(), table_used.clone(),
+                        crate::skill::min_duration()?, crate::skill::include_tracks(),
+                    )?;
+                    serde_json::to_writer(std::io::stdout().lock(), &doc)?;
+                    println!();
+                    return Ok(());
+                }
                 let response = json!({"protocol_version":1,"model":model,"summary":info,"rallies":result["rallies"].take(),"tracks":result["tracks"].take()});
                 println!(
                     "{}",

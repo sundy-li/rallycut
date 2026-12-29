@@ -4,7 +4,7 @@
 
 ## 技术结构
 
-Go + Wails v2 桌面宿主、React / TypeScript 界面、Python JSON Lines 分析、FFmpeg 导出。`vision/` 是桌面与独立 skill 共用的唯一运行时；不要手工修改应用数据目录或 `build/skills` 中生成的副本。
+Go + Wails v2 桌面宿主、React / TypeScript 界面、Rust 分析引擎、FFmpeg 导出。`engine/` 是桌面与独立 skill 共用的分析实现；`vision/` 只保留权重下载、Core ML 转换和评估打分。不要手工修改应用数据目录或 `build/skills` 中生成的副本。
 
 - `backend/project`：项目、原始分析与人工回合，按素材保存轨迹。
 - `backend/timeline`：剪辑缓冲、重叠优先级、输出片段与回合编号。
@@ -12,7 +12,7 @@ Go + Wails v2 桌面宿主、React / TypeScript 界面、Python JSON Lines 分�
 - `frontend/src/lib/shortcuts.ts`：快捷键表与说明的单一来源。
 - `backend/menu.go`：原生菜单与界面事件。菜单只在 macOS 构建；Windows 没有原生菜单，退出入口是界面右上角的电源按钮（`App.tsx` `requestQuit`）。Windows 窗口使用 `GetMonitorInfoW.rcWork` 的真实工作区、物理像素和当前窗口 DPI，先调整 Wails 最小尺寸再放置；几何计算在 `backend/window.go`，原生调用在 `backend/window_windows.go`，不套用到 macOS 坐标系。
 - `backend/setup`：用户确认后准备平台运行环境，首次启动门禁与进度；见[首次环境准备](first-run-setup.md)。
-- `vision/neural_analysis.py`：分析管线与共享 TrackingStage。
+- `engine/core`：跟踪、回合、声音与可选球桌规则；新鲜分析与 L0 重放共用。
 
 完整结构见[架构](architecture.md)、[协议](protocol.md)和仓库 `AGENTS.md`。
 

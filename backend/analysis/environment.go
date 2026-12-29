@@ -164,16 +164,29 @@ func CoreMLStatus(ctx context.Context, python, worker, dataDir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// ConvertCoreML builds and verifies the local Core ML package. The caller
-// treats failure as non-fatal: analysis then stays on torch MPS.
+// CoreMLPackageStatus is "ready" when the canonical local package passes the
+// pinned file hashes, otherwise "missing". Conversion failures stay retryable.
+func CoreMLPackageStatus(dataDir string) string {
+	if VerifyCoreMLFiles(dataDir) == nil {
+		return "ready"
+	}
+	return "missing"
+}
+
+// ConvertCoreML builds and verifies the local Core ML package from the already
+// verified weights. `worker` is the path to coreml_model.py. Failure is
+// returned to setup so the user can see the cause and retry.
 func ConvertCoreML(ctx context.Context, python, worker, dataDir string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := childproc.CommandContext(ctx, python, "-I", filepath.Join(filepath.Dir(worker), "coreml_model.py"), "convert", "--data-dir", dataDir)
+	cmd := childproc.CommandContext(ctx, python, "-I", worker, "convert", "--data-dir", dataDir)
 	cmd.Env = append(PythonEnv(), "RALLYCUT_DATA_DIR="+dataDir)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return errors.New(probeFailure(ctx, "生成 Core ML 加速模型", out, err))
+	}
+	if err := VerifyCoreMLFiles(dataDir); err != nil {
+		return fmt.Errorf("Core ML 加速模型生成后校验失败：%w", err)
 	}
 	return nil
 }

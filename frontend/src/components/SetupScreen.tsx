@@ -62,6 +62,7 @@ export function SetupScreen({
   const failed = state.state === "failed";
   const blocked = busy || checking || running;
   const installed = state.runtime_mode === "installed";
+  const native = state.runtime_mode === "native";
   const modelMissing =
     state.checks?.some((c) => c.id === "model" && !c.ready) ||
     (failed && state.step === "model");
@@ -72,6 +73,10 @@ export function SetupScreen({
     state.checks
       .filter((c) => ["python", "media", "packages"].includes(c.id))
       .every((c) => c.ready);
+  const nativeModelOnly =
+    native &&
+    state.checks?.some((c) => c.id === "media" && c.ready) === true &&
+    state.checks?.some((c) => c.id === "model" && !c.ready) === true;
   const title = installed
     ? checking
       ? "正在检查已安装内容"
@@ -86,13 +91,25 @@ export function SetupScreen({
           : modelOnly
             ? "仅需首次启用分析功能"
             : "检查安装内容"
-    : checking
-      ? "正在检查运行环境"
-      : failed
-        ? "环境准备未完成"
-        : running
-          ? "正在准备运行环境"
-          : "先准备环境，再开始剪辑";
+    : native
+      ? checking
+        ? "正在检查运行环境"
+        : failed
+          ? state.step === "media"
+            ? "视频工具准备未完成"
+            : state.step === "verify"
+              ? "模型运行检查未通过"
+              : "模型准备未完成"
+          : running
+            ? "正在准备运行环境"
+            : "先准备模型，再开始剪辑"
+      : checking
+        ? "正在检查运行环境"
+        : failed
+          ? "环境准备未完成"
+          : running
+            ? "正在准备运行环境"
+            : "先准备环境，再开始剪辑";
   return (
     <main
       className="setup-screen"
@@ -128,11 +145,17 @@ export function SetupScreen({
                 : modelOnly
                   ? "软件运行环境已经安装完成。首次只需下载约 6 MB 的模型文件并验证，已有模型可直接复用。"
                   : "安装内容需要检查，请先重新检测；若文件校验失败，请重新运行完整安装器，不需要手动安装 Python。"
-            : checking
-              ? "自动检测 Python、视频处理工具、分析依赖和模型。这里只检查，不会自动下载。"
-              : running
-                ? "正在为当前平台下载、安装并校验依赖。可以保留窗口等待；全部自检通过后，自动进入项目列表。"
-                : "检测到环境尚未就绪。点击下方按钮，为当前 Windows 或 macOS 准备缺少的依赖；不需要手动安装 Python 或 FFmpeg。"}
+            : native
+              ? checking
+                ? "自动检测 FFmpeg / FFprobe、模型权重与本机 Core ML 加速包。这里只检查，不会自动下载。"
+                : running
+                  ? "正在准备固定版本的视频工具、下载并校验模型权重，并在本机生成 Core ML 加速包；全部通过后自动进入项目列表。"
+                  : "检测到视频工具或模型尚未就绪。点击下方按钮，在 RallyCut 专用目录中完成准备；不修改系统 Python 或全局 PATH。"
+              : checking
+                ? "自动检测 Python、视频处理工具、分析依赖和模型。这里只检查，不会自动下载。"
+                : running
+                  ? "正在为当前平台下载、安装并校验依赖。可以保留窗口等待；全部自检通过后，自动进入项目列表。"
+                  : "检测到环境尚未就绪。点击下方按钮，为当前 Windows 或 macOS 准备缺少的依赖；不需要手动安装 Python 或 FFmpeg。"}
         </p>
         <ol className="setup-steps" aria-label="环境准备步骤">
           {setupSteps(state).map((step) => (
@@ -231,11 +254,16 @@ export function SetupScreen({
             <p className="setup-consent">
               {installed
                 ? "本机依赖已随安装器展开。这里只在缺少模型时联网下载约 6 MB，已验证的模型会复用；自检不通过仍不会进入工作台。"
-                : state.runtime_mode === "bundle"
-                  ? "完整安装器已携带预制环境，不需要现场安装 Python 包；模型文件仍单独下载。使用下载版时支持断点续传。新环境验证成功才切换，失败保留旧环境。"
-                  : "首次准备需联网下载当前平台的运行时和依赖，耗时取决于网络与平台。"}
+                : native
+                  ? "首次准备会按需下载固定版本的 FFmpeg / FFprobe 和约 1 MB 模型权重，并在本机生成 Core ML 加速包；已验证内容会复用。转换工具只在本机生成加速包时安装，建议预留至少 2 GB 空间。"
+                  : state.runtime_mode === "bundle"
+                    ? "完整安装器已携带预制环境，不需要现场安装 Python 包；模型文件仍单独下载。使用下载版时支持断点续传。新环境验证成功才切换，失败保留旧环境。"
+                    : "首次准备需联网下载当前平台的运行时和依赖，耗时取决于网络与平台。"}
               {!installed &&
+                !native &&
                 "建议预留至少 5 GB 空间。依赖只安装在 RallyCut 的专用目录，不替换系统 Python、不修改全局 PATH。"}
+              {native &&
+                "所有内容只写入 RallyCut 的专用目录，不替换系统 Python、不修改全局 PATH。"}
             </p>
             <div className="setup-actions">
               <button
@@ -256,9 +284,15 @@ export function SetupScreen({
                     : modelOnly
                       ? "下载模型并开始使用（约 6 MB）"
                       : "检查已安装内容"
-                  : failed
-                    ? "重试准备环境"
-                    : "开始准备环境"}
+                  : native
+                    ? failed
+                      ? "重试准备环境"
+                      : nativeModelOnly
+                        ? "准备模型并开始使用"
+                        : "开始准备环境"
+                    : failed
+                      ? "重试准备环境"
+                      : "开始准备环境"}
               </button>
               <button
                 className="button ghost"

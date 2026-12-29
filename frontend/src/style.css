@@ -531,9 +531,16 @@ kbd,
 }
 .table-marker-bar {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
   align-items: center;
-  z-index: 4;
+  z-index: 5;
+  max-width: calc(100% - 16px);
+}
+.table-marker-bar .text-button {
+  min-height: 32px;
+  padding: 4px 8px;
 }
 .trajectory-overlay {
   position: absolute;
@@ -2631,6 +2638,11 @@ body:has(.setup-screen) {
   font-size: 10px;
   white-space: nowrap;
   pointer-events: none;
+}
+.mark-status.table-marker-bar {
+  z-index: 5;
+  white-space: normal;
+  pointer-events: auto;
 }
 .mark-status.hint {
   border-color: #75613a;

@@ -17,15 +17,57 @@ check_runtime_imports=_checker.check
 
 REPO=Path(__file__).resolve().parents[1]
 NAME='rallycut'
+# Only the model-conversion / weight-download toolchain remains in Python.
+# Analysis itself is a Rust engine binary (engine/src/main.rs, `skill` mode).
 RUNTIME_FILES=(
-    'headless.py','neural_analysis.py','native_geometry.py','backends.py','coreml_model.py','coreml_process.py','pretrained.py','visual.py','audio_features.py','table_locator.py','table_jump.py','shot_boundary.py','inference_pipeline.py','performance.py','video_decode.py','rally_state.py','rally_activity.py','rally_transits.py','rally_serves.py','play_area.py','net_geometry.py','detection_cache.py',
-    'download_model.py','requirements.txt','requirements-model.txt','requirements-decode.txt',
-    'rallyball_net.py','hotspots.py',
+    'coreml_model.py','pretrained.py','rallyball_net.py','backends.py','download_model.py',
+    'requirements.txt','requirements-model.txt','requirements-coreml.txt','requirements-decode.txt',
 )
 SKILL_FILES=('SKILL.md','scripts/rallycut.py','references/output-schema.md','references/setup.md','references/agent-editing.md')
 # rallycut-cli (cmd/rallycut-cli): plan / export / brief with the desktop's own
 # timeline and FFmpeg export code. Pure Go, cross-compiled; no Go at runtime.
 TOOL_PLATFORMS=('darwin-arm64','darwin-amd64','linux-amd64','linux-arm64','windows-amd64')
+# Rust engine binaries and their relocatable LGPL FFmpeg libraries, produced by
+# scripts/build-native.sh. No Python inference runtime is shipped.
+ENGINE_TARGETS={
+    'darwin-arm64':('aarch64-apple-darwin','rallycut-engine',('libavcodec.62.dylib','libavformat.62.dylib','libavutil.60.dylib','libswscale.9.dylib')),
+    'darwin-amd64':('x86_64-apple-darwin','rallycut-engine',('libavcodec.62.dylib','libavformat.62.dylib','libavutil.60.dylib','libswscale.9.dylib')),
+    'windows-amd64':('x86_64-pc-windows-gnu','rallycut-engine.exe',('avcodec-62.dll','avformat-62.dll','avutil-60.dll','swscale-9.dll')),
+}
+
+
+def model_identity():
+    """Single source of truth: the pinned model name and Core ML weight digest."""
+    import re
+    go=(REPO/'backend/analysis/model.go').read_text(encoding='utf-8')
+    types=(REPO/'backend/project/types.go').read_text(encoding='utf-8')
+    weights=re.search(r'const WeightsSHA256 = "([0-9a-f]{64})"',go)
+    model=re.search(r'const DefaultModel = "([^"]+)"',types)
+    if not weights or not model:
+        raise ValueError('cannot read pinned model identity')
+    return model.group(1),weights.group(1)
+
+
+def build_engines(target):
+    """Copy (or build) the Rust engine into the skill's bin/<platform>/ dirs."""
+    tools={}
+    libraries={}
+    for platform_name,(rust_target,name,libs) in ENGINE_TARGETS.items():
+        source=REPO/'build/native'/rust_target/'engine'
+        if not (source/name).is_file():
+            subprocess.run(['bash',str(REPO/'scripts/build-native.sh'),rust_target],check=True,cwd=REPO)
+        out=target/platform_name
+        out.mkdir(parents=True,exist_ok=True)
+        libraries[platform_name]=list(libs)
+        for filename in (name,*libs):
+            src=source/filename
+            if not src.is_file():
+                raise ValueError(f'missing Rust engine payload: {src}')
+            dest=out/filename
+            shutil.copyfile(src,dest)
+            dest.chmod(0o755)
+            tools[dest.relative_to(target.parent).as_posix()]=hashlib.sha256(dest.read_bytes()).hexdigest()
+    return tools,libraries
 
 
 def build_tools(target):
@@ -83,7 +125,12 @@ def build(output):
         # Tools are hashed separately: rebuilding the CLI must not move the
         # Python runtime cache, which is keyed by `digest`.
         tools=build_tools(stage/'assets/bin')
-        (runtime/'runtime-manifest.json').write_text(json.dumps({'schema_version':1,'digest':digest,'files':checks,'tools':tools},indent=2)+'\n')
+        engines,engine_libraries=build_engines(stage/'assets/bin')
+        tools.update(engines)
+        model,weights=model_identity()
+        (runtime/'runtime-manifest.json').write_text(json.dumps({'schema_version':1,'digest':digest,
+            'files':checks,'tools':tools,'engine_libraries':engine_libraries,
+            'model':model,'weights_sha256':weights},indent=2)+'\n')
         folder=output/NAME
         if folder.exists():
             shutil.rmtree(folder)
