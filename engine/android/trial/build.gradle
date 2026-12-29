@@ -3,7 +3,7 @@ repositories { google(); mavenCentral() }
 android {
     namespace 'org.rallycut.trial'
     compileSdk 35
-    defaultConfig { minSdk 24; targetSdk 34; versionCode 11; versionName '0.1.0-alpha.6' }
+    defaultConfig { minSdk 24; targetSdk 34; versionCode 12; versionName '0.1.0-alpha.7' }
     packaging.jniLibs.keepDebugSymbols += ['**/*.so']
     sourceSets.main {
         manifest.srcFile 'AndroidManifest.xml'

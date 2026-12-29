@@ -135,6 +135,18 @@ func (p *Provisioner) mediaReady(ctx context.Context) bool {
 	return commandWorks(ctx, p.mediaBinary("ffmpeg"), "-version") && commandWorks(ctx, p.mediaBinary("ffprobe"), "-version")
 }
 
+func (p *Provisioner) installBundledModel() {
+	if !analysis.Standalone() || !analysis.CoreMLSupported() {
+		return
+	}
+	if p.verifyModel(p.options.DataDir) == nil {
+		return
+	}
+	if err := analysis.InstallBundledCoreML(p.options.DataDir); err != nil {
+		p.options.Log.Info("bundled model not installed", "error", err)
+	}
+}
+
 func (p *Provisioner) weightsReady() bool {
 	spec, err := defaultWeights()
 	if err != nil {
@@ -154,16 +166,14 @@ func (p *Provisioner) inspectNative(ctx context.Context) (string, []CheckItem) {
 	if !mediaReady {
 		media.Detail = "首次准备会下载固定版本的 FFmpeg 与 FFprobe，不修改全局 PATH"
 	}
-	modelCheck := CheckItem{ID: "model", Label: "RallyBall S1617 权重与本机 Core ML 加速模型"}
+	modelCheck := CheckItem{ID: "model", Label: "内置 RallyBall S1617 Core ML 模型"}
 	switch {
 	case !analysis.CoreMLSupported():
 		modelCheck.Detail = "当前平台不支持本机 Core ML 模型（需要 Apple Silicon）"
 	case p.verifyModel(p.options.DataDir) == nil:
 		modelCheck.Ready = true
-	case p.weightsReady():
-		modelCheck.Detail = "模型权重已校验，需要在本机生成 Core ML 加速模型（首次需准备转换工具，约 1 分钟）"
 	default:
-		modelCheck.Detail = "首次准备会下载并校验约 1 MB 权重，再在本机生成 Core ML 加速模型"
+		modelCheck.Detail = "安装包已内置模型，启动时写入本机专用目录，不联网下载"
 	}
 	verify := CheckItem{ID: "verify", Label: "Rust 引擎与 Core ML 本地运行自检"}
 	if modelCheck.Ready {
@@ -173,7 +183,7 @@ func (p *Provisioner) inspectNative(ctx context.Context) (string, []CheckItem) {
 			verify.Ready = true
 		}
 	} else {
-		verify.Detail = "等待模型权重与本机 Core ML 加速模型就绪后执行自检"
+		verify.Detail = "等待内置模型就绪后执行自检"
 	}
 	return "", []CheckItem{media, modelCheck, verify}
 }
@@ -297,6 +307,7 @@ func (p *Provisioner) Detect(ctx context.Context) {
 	p.emit(state)
 	go func() {
 		defer p.wg.Done()
+		p.installBundledModel()
 		python, checks := p.inspect(ctx)
 		if allReady(checks) && ctx.Err() == nil {
 			p.saveReadiness(python)
@@ -308,14 +319,12 @@ func (p *Provisioner) Detect(ctx context.Context) {
 			mediaReady, modelReady := checkReady(checks, "media"), checkReady(checks, "model")
 			switch {
 			case !mediaReady && !modelReady:
-				p.state.Message = "首次使用需要准备视频工具、下载模型并生成 Core ML 加速模型"
+				p.state.Message = "首次使用需要准备视频工具并安装内置模型"
 			case !mediaReady:
 				p.state.Message = "需要准备视频处理工具（FFmpeg / FFprobe）"
 			case !modelReady:
-				p.state.Message = "首次使用需要下载模型并在本机生成 Core ML 加速模型"
-				if p.weightsReady() && analysis.CoreMLSupported() {
-					p.state.Message = "模型权重已就绪，需要在本机生成 Core ML 加速模型"
-				}
+				p.state.Message = "安装包内置模型尚未写入本机专用目录"
+				p.state.Network = false
 			default:
 				p.state.State = "failed"
 				p.state.Step = "verify"
@@ -387,16 +396,13 @@ func (p *Provisioner) Start(parent context.Context) {
 		p.mu.Unlock()
 		return
 	}
-	step, message := "model", "准备模型权重与本机 Core ML 加速模型…"
+	step, message := "model", "安装内置模型…"
 	if !checkReady(p.state.Checks, "media") {
 		step, message = "media", "准备视频处理工具（FFmpeg / FFprobe）…"
 	}
-	if !checkReady(p.state.Checks, "model") && checkReady(p.state.Checks, "media") && p.weightsReady() {
-		message = "生成本机 Core ML 加速模型…"
-	}
 	p.running = true
 	p.invalidateReceipt()
-	p.state = State{State: "running", Step: step, Platform: platformName(), Checks: p.state.Checks, Progress: 0.02, Message: message, Network: true}
+	p.state = State{State: "running", Step: step, Platform: platformName(), Checks: p.state.Checks, Progress: 0.02, Message: message, Network: !checkReady(p.state.Checks, "media")}
 	state := p.snapshotLocked()
 	p.wg.Add(1)
 	p.mu.Unlock()
@@ -434,9 +440,8 @@ func (p *Provisioner) Start(parent context.Context) {
 	}()
 }
 
-// provision prepares the shipped native runtime: media tools, verified weights
-// and the local Core ML package. Python is used only as a one-time model
-// converter, never as the analysis runtime.
+// provision prepares the shipped native runtime: media tools and the Core ML
+// package bundled with the desktop app. It does not download model weights.
 func (p *Provisioner) provision(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -457,50 +462,12 @@ func (p *Provisioner) provision(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if err := p.ensureWeightsProgress(ctx, 0.25, 0.38); err != nil {
-		return "", fmt.Errorf("下载模型权重失败：%w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
 	if p.verifyModel(p.options.DataDir) != nil {
 		if !analysis.CoreMLSupported() {
 			return "", errors.New("当前平台不支持本机 Core ML 模型（需要 Apple Silicon）")
 		}
-		target, err := p.target()
-		if err != nil {
-			return "", err
-		}
-		p.update(0.40, "model", "准备本机模型转换工具…", "仅首次需要，只写入 RallyCut 专用目录")
-		base, err := p.ensurePython(ctx, target)
-		if err != nil {
-			return "", err
-		}
-		p.update(0.42, "model", "创建模型转换环境…", "")
-		if err := p.ensureVenv(ctx, base); err != nil {
-			return "", err
-		}
-		python := venvPython(p.venvDir())
-		if !commandWorks(ctx, python, "-I", "-c", "import torch, numpy, coremltools") {
-			if err := p.installPackages(ctx, python); err != nil {
-				return "", fmt.Errorf("准备模型转换依赖失败：%w", err)
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		script, err := p.extractConverter(filepath.Join(p.runtimeDir(), "converter"))
-		if err != nil {
-			return "", fmt.Errorf("释放模型转换脚本失败：%w", err)
-		}
-		p.update(0.86, "model", "生成本机 Core ML 加速模型…", "只在本机转换已校验权重并对照 PyTorch 校验，不联网")
-		p.setIndeterminate(true)
-		err = analysis.ConvertCoreML(ctx, python, script, p.options.DataDir)
-		p.setIndeterminate(false)
-		if err != nil {
-			return "", err
-		}
-		if err := p.verifyModel(p.options.DataDir); err != nil {
+		p.update(0.40, "model", "安装内置模型…", "从安装包写入本机专用目录，不联网")
+		if err := analysis.InstallBundledCoreML(p.options.DataDir); err != nil {
 			return "", err
 		}
 	}

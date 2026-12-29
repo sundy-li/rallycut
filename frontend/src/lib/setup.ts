@@ -26,7 +26,7 @@ export const SETUP_STEPS: SetupStep[] = [
 
 export const NATIVE_SETUP_STEPS: SetupStep[] = [
   { id: "media", label: "视频处理工具（FFmpeg / FFprobe）" },
-  { id: "model", label: "模型权重与本机 Core ML 加速包" },
+  { id: "model", label: "内置 RallyBall S1617 模型" },
   { id: "verify", label: "模型加载与运行自检" },
 ];
 

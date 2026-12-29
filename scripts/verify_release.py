@@ -16,6 +16,20 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def verify_macos_zip(archive_path):
+    spec = json.loads((Path(__file__).resolve().parents[1] / 'models/rallyball-coreml.json').read_text())
+    prefix = 'RallyCut.app/Contents/Resources/models/rallyball-s1617.mlpackage/'
+    with zipfile.ZipFile(archive_path) as archive:
+        names = set(archive.namelist())
+        for relative, expected in spec['files'].items():
+            name = prefix + relative
+            if name not in names:
+                raise ValueError('Official macOS app is missing the embedded Core ML model')
+            payload = archive.read(name)
+            if len(payload) != expected['bytes'] or hashlib.sha256(payload).hexdigest() != expected['sha256']:
+                raise ValueError('Embedded desktop model does not match the pinned Core ML manifest')
+
+
 def verify_android_apk(apk):
     spec = json.loads((Path(__file__).resolve().parents[1] / 'models/rallyball-onnx.json').read_text())
     with zipfile.ZipFile(apk) as archive:
@@ -56,6 +70,7 @@ def verify(root, version):
             print(f'Verified {name}: {(root/name).stat().st_size} bytes')
         if seen != names:
             raise ValueError(f'Incomplete {platform} checksum coverage')
+    verify_macos_zip(root / f'RallyCut-{version}-macos-universal.zip')
     verify_android_apk(root / f'RallyCut-{version}-android-arm64.apk')
     spec = json.loads((root / 'runtime-bundle.json').read_text())['platforms']['windows/amd64']
     if spec['id'] != f'windows-x64-{version}' or spec['filename'] != 'RallyCut-runtime-windows-amd64.zip':

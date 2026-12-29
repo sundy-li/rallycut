@@ -8,16 +8,16 @@ You can let the machine analyze first or cut everything by hand. The recommended
 
 The app interface is currently in Chinese. This guide gives each button in English followed by the Chinese label you will see, for example **Ball trajectory (球轨迹)**.
 
-[Watch the workbench](https://rallycut-app.pages.dev/en/#workbench) · [See an export](https://rallycut-app.pages.dev/en/#demo) · [Download installers](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.6)
+[Watch the workbench](https://rallycut-app.pages.dev/en/#workbench) · [See an export](https://rallycut-app.pages.dev/en/#demo) · [Download installers](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.7)
 
 ## 1. Download and install
 
 This is a public preview. The repository and the release installers are public, so **you can download without an invitation, repository access or a GitHub sign-in**. Pick the installer for your system under the release's Assets. The automatically generated source code ZIP / tar.gz is not an installer. If GitHub is hard to reach from your network, ask the maintainer for the same installer and its SHA-256 checksum.
 
-- **macOS**: download `RallyCut-0.1.0-alpha.6-macos-universal.zip`, unzip it and drag `RallyCut.app` to Applications. Automatic analysis in this version requires Apple Silicon. Intel Macs can still install the app, but local model analysis is not wired up yet.
-- **Windows (experimental)**: prefer `RallyCut-0.1.0-alpha.6-windows-amd64-setup.exe`. It installs for the current user and already contains a private Python, FFmpeg and the analysis dependencies. WebView2 is required; if it is missing, the installer asks before installing it. For the portable fallback, download the EXE of the same version **and** `RallyCut-runtime-windows-amd64.zip` into the same folder. Copying only the EXE does not work. **Windows automatic analysis is not available in this version**; you can import, preview and export existing projects, but you cannot run local model detection.
+- **macOS**: download `RallyCut-0.1.0-alpha.7-macos-universal.zip`, unzip it and drag `RallyCut.app` to Applications. Automatic analysis in this version requires Apple Silicon. Intel Macs can still install the app, but local model analysis is not wired up yet.
+- **Windows (experimental)**: prefer `RallyCut-0.1.0-alpha.7-windows-amd64-setup.exe`. It installs for the current user and already contains a private Python, FFmpeg and the analysis dependencies. WebView2 is required; if it is missing, the installer asks before installing it. For the portable fallback, download the EXE of the same version **and** `RallyCut-runtime-windows-amd64.zip` into the same folder. Copying only the EXE does not work. **Windows automatic analysis is not available in this version**; you can import, preview and export existing projects, but you cannot run local model detection.
 - **Windows 11 on ARM**: use the same x64 package, which runs under system emulation, not as native ARM64. Emulation speed, native windows and `\\Mac\Home` shared folders have not been tested on real machines yet. The analysis limit is the same as Windows x64.
-- **Android arm64**: download `RallyCut-0.1.0-alpha.6-android-arm64.apk`. This is the only official Android package. RallyBall S1617 is built in; the app does not download the model. Allow installs from this source.
+- **Android arm64**: download `RallyCut-0.1.0-alpha.7-android-arm64.apk`. This is the only official Android package. RallyBall S1617 is built in; the app does not download the model. Allow installs from this source.
 
 Before upgrading, quit the old app, back up your projects, then install. You do not need to delete the old data folder; do not move your source videos. Downloads of older versions have been withdrawn, so use this release.
 
@@ -27,7 +27,7 @@ The installers are not yet signed by a registered publisher or notarized by Appl
 
 **This version does not ask you to install Python, FFmpeg or PyTorch, or to edit PATH.** On launch, RallyCut checks your computer locally. If something is missing, it downloads only after you click to confirm. You reach the project list only after every check passes; if setup fails you can retry, and you cannot skip setup to start editing.
 
-- **Apple Silicon macOS**: if video tools or the model are missing, click “Prepare the environment” (开始准备环境). The app downloads FFmpeg / FFprobe and about 1 MB of weights, then converts the Core ML model locally. Your system Python is not touched.
+- **Apple Silicon macOS**: the model is bundled with the app and copied into the private data folder on launch. The app does not download the model. If video tools are missing, click “Prepare the environment” (开始准备环境) to download FFmpeg / FFprobe. Your system Python is not touched.
 - **Full Windows installer**: the runtime is unpacked during installation. Automatic analysis is not available on Windows in this version. If setup says Apple Silicon Core ML is required, that is the current limit, not a failed install.
 - **Portable Windows fallback**: the EXE uses the runtime ZIP next to it, verifies it on first launch and unpacks it to its own folder. The analysis limit is the same as the full installer.
 - **Android**: first launch prepares the built-in model locally. The APK does not download the model.

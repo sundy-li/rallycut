@@ -8,7 +8,7 @@ on:
       version:
         description: 'Prerelease version without v (build only; tags publish)'
         required: true
-        default: '0.1.0-alpha.6'
+        default: '0.1.0-alpha.7'
         type: string
 
 permissions:
@@ -67,6 +67,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.value }}
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          bash scripts/prepare-desktop-model.sh
           just package-macos
           lipo build/bin/RallyCut.app/Contents/Helpers/rallycut-engine -verify_arch arm64 x86_64
       - name: Verify both production slices, signature and public payload
@@ -84,8 +85,20 @@ jobs:
             if grep -Eq -- '-tags=([^[:space:]]*,)?dev(,|[[:space:]]|$)' "$RUNNER_TEMP/build-info-$arch.txt"; then exit 1; fi
           done
           if find "$app" -type f | grep -Ei '\.(pt|pth|onnx|mp4|mov|mkv)$'; then
-            echo 'Refusing model weights or source videos in app'; exit 1
+            echo 'Refusing source weights or videos in app'; exit 1
           fi
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          spec = json.loads(Path('models/rallyball-coreml.json').read_text())
+          root = Path('build/bin/RallyCut.app/Contents/Resources/models/rallyball-s1617.mlpackage')
+          for relative, expected in spec['files'].items():
+              path = root / relative
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              if path.stat().st_size != expected['bytes'] or digest != expected['sha256']:
+                  raise SystemExit(f'macOS app is missing the bundled Core ML model: {relative}')
+          print('Verified bundled desktop Core ML package')
+          PY
       - name: Build the agent skill package (rallycut-cli for all platforms)
         env:
           VERSION: ${{ needs.version.outputs.value }}

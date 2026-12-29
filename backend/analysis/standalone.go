@@ -2,7 +2,6 @@ package analysis
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +12,7 @@ import (
 
 // Standalone reports the single shipped analysis path: the local Rust engine
 // with the pinned RallyBall Core ML model. The Python worker is no longer an
-// analysis option; setup still uses Python once to convert the local model.
+// analysis option; the desktop app ships the verified Core ML package.
 func Standalone() bool { return true }
 
 // CoreMLPackagePath is the canonical local derivative path shared by desktop
@@ -25,22 +24,7 @@ func CoreMLPackagePath(dataDir string) string {
 // VerifyCoreMLFiles checks the three pinned files of the local Core ML package.
 // It is safe to call from setup before the engine is verified.
 func VerifyCoreMLFiles(dataDir string) error {
-	model := CoreMLPackagePath(dataDir)
-	if !filepath.IsAbs(model) {
-		return fmt.Errorf("需要绝对模型路径")
-	}
-	for name, digest := range map[string]string{
-		"Manifest.json":                            ManifestSHA256,
-		"Data/com.apple.CoreML/model.mlmodel":      SpecSHA256,
-		"Data/com.apple.CoreML/weights/weight.bin": WeightsSHA256,
-	} {
-		path := filepath.Join(model, name)
-		data, err := os.ReadFile(path)
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
-			return fmt.Errorf("RallyBall %s 文件缺失或校验失败: %s", TrialName, path)
-		}
-	}
-	return nil
+	return VerifyCoreMLPackage(CoreMLPackagePath(dataDir))
 }
 
 func StandaloneFiles(dataDir string) (string, string, error) {

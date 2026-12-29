@@ -21,6 +21,9 @@ verify_production() {
 }
 verify_production "$source_app"
 bash scripts/install-native-macos.sh "$source_app"
+bash scripts/install-desktop-model.sh "$source_app"
+codesign --force --deep --sign - "$source_app"
+codesign --verify --deep --strict "$source_app"
 
 mkdir -p build/release
 stage="$(mktemp -d "$PWD/build/release/.rallycut-XXXXXX")"

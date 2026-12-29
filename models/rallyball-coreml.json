@@ -1,0 +1,24 @@
+{
+  "source": "Pinned Core ML FP16 package converted from rallyball-s1617.pth; same three file hashes the desktop engine verifies.",
+  "version": "rallyball-s1617-coreml",
+  "package": "rallyball-s1617.mlpackage",
+  "url": "https://github.com/sundy-li/rallycut/releases/download/model-rallyball-s1617/rallyball-s1617.mlpackage.zip",
+  "bytes": 489490,
+  "sha256": "4aa6669abef4446e40573dfcfcf0051750a248cf4a79ecde6ebf8dd4c2c89c82",
+  "files": {
+    "Manifest.json": {
+      "bytes": 617,
+      "sha256": "58116a9862e18b83b324b1a8ff39ef49bdad40c97b6cd7cf806daa90cc26c973"
+    },
+    "Data/com.apple.CoreML/model.mlmodel": {
+      "bytes": 29005,
+      "sha256": "55c566ccd3a881db3136df5f6e2706ce13a49d77880571cd066aa6033e918234"
+    },
+    "Data/com.apple.CoreML/weights/weight.bin": {
+      "bytes": 522368,
+      "sha256": "c4a08f8a71917e45a66dd71c728403b9a858486779fca4ba8ff537606fd9e8d9"
+    }
+  },
+  "bundling": "approved",
+  "license_reference": "Self-trained by the RallyCut maintainer, who approved bundling it in the desktop GUI; see docs/licenses.md."
+}

@@ -1,12 +1,16 @@
 # 许可证核验清单
 
-各端统一使用维护者自训的 RallyBall S1617，网络定义在 `vision/rallyball_net.py`。权重不进入 Git 和 skill 包，由 GitHub Release `model-rallyball-s1617` 提供下载；同一 Release 也提供已核对的 `RallyBall-S1617.onnx`，供正式安卓包内置。第三方 BlurBall 的代码、权重和下载镜像已移除。
+各端统一使用维护者自训的 RallyBall S1617，网络定义在 `vision/rallyball_net.py`。权重不进入 Git 和 skill 包，由 GitHub Release `model-rallyball-s1617` 提供下载；同一 Release 也提供已核对的 `RallyBall-S1617.onnx` 和 `rallyball-s1617.mlpackage.zip`，分别供正式安卓包和桌面 GUI 内置。第三方 BlurBall 的代码、权重和下载镜像已移除。
 
 ## 模型内置策略
 
 各平台按单个模型打包前的权重文件大小判断：**32 MB 以内（含 32 MB，即 32,000,000 字节）优先内置**，安装后即可离线使用；超过 32 MB 的模型优先按需下载或本地导入。
 
 内置前须确认该版本及格式允许随应用分发，并记录来源、许可、文件大小和 SHA-256。体积达标不替代许可核验。
+
+### Desktop GUI
+
+桌面 GUI 内置已核对的 Core ML 包（`models/rallyball-coreml.json`，约 0.5 MB）。维护者已确认该模型可随桌面安装包分享。`scripts/install-desktop-model.sh` 按三个文件的大小和 SHA-256 写入 `RallyCut.app`，首次启动复制到数据目录，不联网下载模型。
 
 ### Android offline trial
 

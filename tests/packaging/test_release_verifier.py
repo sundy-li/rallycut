@@ -9,6 +9,8 @@ import zipfile
 API = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/verify_release.py'))
 ROOT = Path(__file__).resolve().parents[2]
 ONNX = ROOT / 'models/derived/RallyBall-S1617.onnx'
+COREML = ROOT / 'models/derived/rallyball-s1617.mlpackage'
+COREML_SPEC = json.loads((ROOT / 'models/rallyball-coreml.json').read_text())
 
 
 def write_apk(path, model_bytes=None, internet=False):
@@ -19,6 +21,14 @@ def write_apk(path, model_bytes=None, internet=False):
         archive.writestr('AndroidManifest.xml', manifest)
         if model_bytes is not None:
             archive.writestr('assets/models/RallyBall-S1617.onnx', model_bytes)
+
+
+def write_macos_zip(path, include_model=True):
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('RallyCut.app/Contents/MacOS/RallyCut', b'app')
+        if include_model:
+            for relative in COREML_SPEC['files']:
+                archive.write(COREML / relative, 'RallyCut.app/Contents/Resources/models/rallyball-s1617.mlpackage/' + relative)
 
 
 class ReleaseVerifierTests(unittest.TestCase):
@@ -32,7 +42,9 @@ class ReleaseVerifierTests(unittest.TestCase):
                     f'RallyCut-{self.version}-windows-amd64-setup.exe',
                     'RallyCut-runtime-windows-amd64.zip', 'runtime-bundle.json']
         self.android = [f'RallyCut-{self.version}-android-arm64.apk']
-        for name in self.mac + self.win:
+        write_macos_zip(self.root / self.mac[0], COREML.is_dir())
+        (self.root / self.mac[1]).write_bytes(self.mac[1].encode())
+        for name in self.win:
             (self.root / name).write_bytes(name.encode())
         model = ONNX.read_bytes() if ONNX.is_file() else b'missing-model'
         write_apk(self.root / self.android[0], model)
@@ -51,8 +63,8 @@ class ReleaseVerifierTests(unittest.TestCase):
         API['verify'](self.root, self.version)
 
     def test_complete_release(self):
-        if not ONNX.is_file():
-            self.skipTest('pinned Android ONNX is required for a complete release fixture')
+        if not ONNX.is_file() or not COREML.is_dir():
+            self.skipTest('pinned Android ONNX and desktop Core ML package are required for a complete release fixture')
         self.verify()
 
     def test_local_build_runtime_id_matches_current_download(self):
@@ -96,6 +108,14 @@ class ReleaseVerifierTests(unittest.TestCase):
 
     def test_android_apk_without_model_rejected(self):
         write_apk(self.root / self.android[0], None)
+        self.checksums()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_macos_zip_without_model_rejected(self):
+        if not COREML.is_dir():
+            self.skipTest('pinned desktop Core ML package is required')
+        write_macos_zip(self.root / self.mac[0], False)
         self.checksums()
         with self.assertRaises(ValueError):
             self.verify()

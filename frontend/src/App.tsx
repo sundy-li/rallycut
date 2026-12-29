@@ -1670,28 +1670,6 @@ export default function App() {
     );
   }
   const setup = state.setup;
-  if (!environmentReady && nativeRuntime) {
-    return (
-      <main className="setup-screen">
-        <section className="setup-card">
-          <h1>本地运行环境检查未通过</h1>
-          <p role="alert">{setup?.error || setup?.message}</p>
-          {setup?.checks
-            ?.filter((check) => !check.ready)
-            .map((check) => (
-              <p key={check.id}>{check.label}</p>
-            ))}
-          <button
-            className="button primary"
-            disabled={setupRetrying}
-            onClick={() => void retrySetup(true)}
-          >
-            重新检测
-          </button>
-        </section>
-      </main>
-    );
-  }
   if (!environmentReady) {
     return (
       <SetupScreen
@@ -1710,7 +1688,7 @@ export default function App() {
         busy={setupRetrying}
         onStart={() => void retrySetup()}
         onRecheck={() => void retrySetup(true)}
-        onImportModel={importModelWeights}
+        onImportModel={nativeRuntime ? undefined : importModelWeights}
         build={state.build}
       />
     );

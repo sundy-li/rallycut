@@ -1,11 +1,11 @@
 """Local Core ML derivative of the pinned RallyBall weights (Apple silicon).
 
-The .mlpackage is derived from the weights, so it is never shipped: the
-desktop and skill setup convert it once on the user's Mac. The canonical
-package lives at <data_dir>/models/rallyball-s1617.mlpackage and is pinned by
-the same three file hashes the Rust engine verifies. A sidecar JSON written
-only after a parity check against torch marks a package as usable by the
-Python tooling.
+The desktop GUI ships this verified .mlpackage and copies it into the data
+directory on first launch. Skill setup still converts it once on the user's
+Mac. The canonical package lives at
+<data_dir>/models/rallyball-s1617.mlpackage and is pinned by the same three
+file hashes the Rust engine verifies. A sidecar JSON written only after a
+parity check against torch marks a package as usable by the Python tooling.
 
     python coreml_model.py convert --data-dir <RallyCut data dir>
     python coreml_model.py status  --data-dir <RallyCut data dir>   # ready | failed | missing

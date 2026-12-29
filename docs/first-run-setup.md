@@ -1,8 +1,8 @@
 # 首次启动：检测、确认与环境准备
 
-> 当前默认桌面构建使用 Rust 引擎和自研 RallyBall S1617 Core ML 模型（模型位于数据目录 `RallyCut-RallyBall-S1617/models/`），不再使用 Python 分析环境；启动只检查 FFmpeg／FFprobe 与本地模型前向。下文保留为旧版 Python 准备流程的历史参考。
+> 当前默认桌面构建使用 Rust 引擎和自研 RallyBall S1617 Core ML 模型。正式 GUI 把已校验的 `rallyball-s1617.mlpackage` 打进 `RallyCut.app`，启动时写入数据目录 `RallyCut-RallyBall-S1617/models/`，不让用户在线下载模型。启动检查 FFmpeg／FFprobe 与本地模型前向。下文旧版 Python 下载模型流程仅作历史参考。
 
-本页记录最初的逐项下载／venv 方案，Mac 仍沿用此路径。Windows 新测试版已改为预制 CPU 环境包，详见 [预制环境、续传与回滚](runtime-bundles.md) 和 [Windows 测试说明](windows-preview.zh-CN.md)。网站默认版本统一为 `v0.1.0-alpha.6`，安装步骤以最新版用户指南为准。下面的旧 DirectML、pip、目录布局说明不代表新的 Windows 预制包。
+本页记录最初的逐项下载／venv 方案，Mac 仍沿用此路径。Windows 新测试版已改为预制 CPU 环境包，详见 [预制环境、续传与回滚](runtime-bundles.md) 和 [Windows 测试说明](windows-preview.zh-CN.md)。网站默认版本统一为 `v0.1.0-alpha.7`，安装步骤以最新版用户指南为准。下面的旧 DirectML、pip、目录布局说明不代表新的 Windows 预制包。
 
 ## 用户看到的流程
 
@@ -68,10 +68,9 @@ OpenCV 固定 4.11.0.86。不支持的系统／架构会明确失败，不安装
 
 ## Apple silicon：本机 Core ML 加速模型
 
-- macOS arm64 的推理依赖额外安装 `coremltools==9.0`（`vision/requirements-coreml.txt`，约 10 MB 连同依赖）；Intel Mac 与 Windows 不装。
-- 权重就绪后，准备流程运行 `coreml_model.py convert`：在本机把已校验的权重转换为 FP16 `models/derived/RallyBall-S1617.mlpackage`，与 torch 在固定输入上对照（最大差 ≤0.01、相关 ≥0.999，实测 0.0018 / 0.999998），通过后才写 sidecar `RallyBall-S1617.mlpackage.json`。约 1 分钟，不联网；它是权重的派生物，不随安装包、skill 或 Git 分发。
-- `backends.py` 只使用 sidecar 中转换器版本与权重 SHA-256 都匹配的包；否则继续 torch MPS FP32。转换失败写 `RallyBall-S1617.mlpackage.failed.json` 并记日志，不阻止进入软件，同一转换器版本不重复尝试。
-- 已安装旧版的 Mac 首次打开新版时，检测会提示缺少 `coremltools` / 加速模型，需要点一次“开始准备环境”（只装这一个包并本机转换，其余组件复用）。
+- 桌面 GUI 打包时把已核对的 FP16 `rallyball-s1617.mlpackage` 写入 `Contents/Resources/models/`，启动时复制到数据目录。三个文件的 SHA-256 与 `backend/analysis/model.go`、`models/rallyball-coreml.json` 一致。正式包不再下载权重，也不再要求用户本机安装 `coremltools`。
+- skill 仍可在本机运行 `coreml_model.py convert` 从权重派生同一包；转换对照通过后才写 sidecar。`backends.py` 只使用 sidecar 中转换器版本与权重 SHA-256 都匹配的包。
+- 已安装旧版的 Mac 打开带内置模型的新 GUI 时，若数据目录还没有合格 Core ML 包，启动检测会从安装包写入，不联网。
 - 分析缓存键包含后端身份（`analysis.BackendIdentity`：sidecar 内容、`RALLYCUT_RUNTIME` 等覆盖），Core ML 与 MPS 的结果不会互相复用。
 
 ## 维护入口与验证
