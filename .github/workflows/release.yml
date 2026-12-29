@@ -125,7 +125,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -139,7 +138,12 @@ jobs:
           targets: aarch64-linux-android
       - name: Install Android NDK and Gradle
         run: |
-          sdkmanager "ndk;27.3.13750724" "platforms;android-35" "build-tools;35.0.0"
+          set -euo pipefail
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724" "platforms;android-35" "build-tools;35.0.0"
           curl -fsSL https://services.gradle.org/distributions/gradle-8.13-bin.zip -o "$RUNNER_TEMP/gradle.zip"
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "GRADLE=$RUNNER_TEMP/gradle-8.13/bin/gradle" >> "$GITHUB_ENV"
@@ -148,7 +152,8 @@ jobs:
       - name: Build official embedded-model APK
         env:
           VERSION: ${{ needs.version.outputs.value }}
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.3.13750724
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.3.13750724
         run: |
           set -euo pipefail
           npm --prefix frontend ci
