@@ -62,6 +62,8 @@ def main():
     pinned = json.loads((ROOT / 'models/rallyball-onnx.json').read_text())['sha256']
     print(f'{args.out}: bytes={len(data)} sha256={digest} pinned={digest == pinned}')
     print(f'windows={checked} frames_with_ball={peaks} max_abs_error={worst:.3g}')
+    if digest != pinned:
+        raise SystemExit('exported ONNX does not match models/rallyball-onnx.json')
 
 
 if __name__ == '__main__':

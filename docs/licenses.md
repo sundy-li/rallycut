@@ -1,6 +1,6 @@
 # 许可证核验清单
 
-各端统一使用维护者自训的 RallyBall S1617，网络定义在 `vision/rallyball_net.py`。权重不进入 Git 和 skill 包，由 GitHub Release `model-rallyball-s1617` 提供下载；安卓离线版内置。第三方 BlurBall 的代码、权重和下载镜像已移除。
+各端统一使用维护者自训的 RallyBall S1617，网络定义在 `vision/rallyball_net.py`。权重不进入 Git 和 skill 包，由 GitHub Release `model-rallyball-s1617` 提供下载；同一 Release 也提供已核对的 `RallyBall-S1617.onnx`，供正式安卓包内置。第三方 BlurBall 的代码、权重和下载镜像已移除。
 
 ## 模型内置策略
 
