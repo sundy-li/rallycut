@@ -51,11 +51,11 @@
 
 ## 开始使用
 
-1. [下载安装包](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.7)，按[安装指南](docs/getting-started.zh-CN.md)完成首次准备。
+1. [下载安装包](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.8)，按[安装指南](docs/getting-started.zh-CN.md)完成首次准备。
 2. 新建项目 → 导入视频 → 分析并复核回合。
 3. 在导出栏勾选“球轨迹”“回合编号”，导出你的集锦。
 
-视频在本机处理，不需要上传。当前为早期预览版，**源码和安装包已公开，无需邀请或登录即可浏览、下载**。自动分析目前只在 Apple Silicon 和内置模型的安卓 APK 上接通；Windows 与 Intel Mac 可安装，但本机识别尚未接通。安装包尚未完成正式发布者签名／公证；自动识别结果仍需人工复核。
+视频在本机处理，不需要上传。当前为早期预览版，**源码和安装包已公开，无需邀请或登录即可浏览、下载**。自动分析支持 Apple Silicon、Windows x64 和内置模型的安卓 APK；Intel Mac 可安装，但本机识别尚未接通。安装包尚未完成正式发布者签名／公证；自动识别结果仍需人工复核。
 
 [安装与使用](docs/getting-started.zh-CN.md) · [常见问题](docs/faq.zh-CN.md) · [本版更新](docs/releases.zh-CN.md)
 

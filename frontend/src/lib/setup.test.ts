@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mergeSetup, setupPercent, setupSteps } from "./setup";
+import {
+  isWindowsRuntime,
+  runtimeDescription,
+  mergeSetup,
+  setupPercent,
+  setupSteps,
+} from "./setup";
 import type { SetupState } from "../api/types";
 
 const state = (overrides: Partial<SetupState> = {}): SetupState => ({
@@ -113,5 +119,34 @@ describe("setupPercent", () => {
     expect(setupPercent(state({ progress: 3 }))).toBe(99);
     expect(setupPercent(state({ progress: NaN }))).toBe(0);
     expect(setupPercent(state({ state: "ready", progress: 1 }))).toBe(100);
+  });
+});
+
+describe("isWindowsRuntime", () => {
+  it("only reports verified Windows components while rechecking", () => {
+    const windows = state({
+      platform: "Windows · x64",
+      runtime_mode: "native",
+      step: "verify",
+      checks: [
+        { id: "media", label: "", ready: true },
+        { id: "model", label: "", ready: false },
+        { id: "verify", label: "", ready: false },
+      ],
+    });
+    expect(isWindowsRuntime(windows)).toBe(true);
+    expect(setupSteps(windows).map((step) => step.status)).toEqual([
+      "done",
+      "pending",
+      "active",
+    ]);
+    expect(
+      isWindowsRuntime({ ...windows, platform: "macOS · Apple 芯片" }),
+    ).toBe(false);
+    expect(isWindowsRuntime(undefined)).toBe(false);
+    expect(runtimeDescription(windows)).toContain("DirectML");
+    expect(runtimeDescription({ ...windows, platform: "macOS" })).toContain(
+      "Core ML",
+    );
   });
 });

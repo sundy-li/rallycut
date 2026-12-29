@@ -38,20 +38,14 @@ class ReleaseVerifierTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.version = '0.1.0-alpha.4'
         self.mac = [f'RallyCut-{self.version}-macos-universal.zip', f'rallycut-skill-{self.version}.skill']
-        self.win = [f'RallyCut-{self.version}-windows-amd64.exe',
-                    f'RallyCut-{self.version}-windows-amd64-setup.exe',
-                    'RallyCut-runtime-windows-amd64.zip', 'runtime-bundle.json']
+        self.win = [f'RallyCut-{self.version}-windows-amd64-setup.exe']
         self.android = [f'RallyCut-{self.version}-android-arm64.apk']
         write_macos_zip(self.root / self.mac[0], COREML.is_dir())
         (self.root / self.mac[1]).write_bytes(self.mac[1].encode())
         for name in self.win:
-            (self.root / name).write_bytes(name.encode())
+            (self.root / name).write_bytes(b'MZ' + b'\xef\xbe\xad\xdeNullsoftInst')
         model = ONNX.read_bytes() if ONNX.is_file() else b'missing-model'
         write_apk(self.root / self.android[0], model)
-        runtime = self.root / self.win[2]
-        spec = {'id': f'windows-x64-{self.version}', 'filename': runtime.name,
-                'sha256': API['sha256'](runtime), 'bytes': runtime.stat().st_size}
-        (self.root / 'runtime-bundle.json').write_text(json.dumps({'platforms': {'windows/amd64': spec}}))
         self.checksums()
 
     def checksums(self):
@@ -74,7 +68,7 @@ class ReleaseVerifierTests(unittest.TestCase):
         self.assertEqual(identity, 'windows-x64-' + version)
 
     def test_missing_installer_rejected(self):
-        (self.root / self.win[1]).unlink()
+        (self.root / self.win[0]).unlink()
         with self.assertRaises(ValueError):
             self.verify()
 
@@ -91,17 +85,24 @@ class ReleaseVerifierTests(unittest.TestCase):
     def test_missing_or_duplicate_checksum_rejected(self):
         path = self.root / 'SHA256SUMS-windows.txt'
         rows = path.read_text().splitlines(keepends=True)
-        for content in [''.join(rows[:-1]), ''.join(rows[:-1] + [rows[0]])]:
+        for content in [''.join(rows[:-1]), ''.join(rows + rows)]:
             with self.subTest(content=content):
                 path.write_text(content)
                 with self.assertRaises(ValueError):
                     self.verify()
 
-    def test_runtime_identity_rejected_even_with_consistent_checksums(self):
-        path = self.root / 'runtime-bundle.json'
-        spec = json.loads(path.read_text())
-        spec['platforms']['windows/amd64']['id'] = 'windows-x64-old-version'
-        path.write_text(json.dumps(spec))
+    def test_non_installer_rejected_even_with_consistent_checksums(self):
+        (self.root / self.win[0]).write_bytes(b'MZ plain executable')
+        self.checksums()
+        with self.assertRaises(ValueError):
+            API['verify_windows_installer'](self.root / self.win[0])
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_portable_windows_package_rejected(self):
+        name = f'RallyCut-{self.version}-windows-amd64.exe'
+        (self.root / name).write_bytes(b'MZ')
+        self.win.append(name)
         self.checksums()
         with self.assertRaises(ValueError):
             self.verify()

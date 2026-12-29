@@ -4,7 +4,7 @@
 
 ## 下载链接为什么显示 404？
 
-仓库和 Release 安装包已公开，无需邀请或登录。请从[当前版本](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.7)的 Assets 下载；历史 Release 已撤下，旧版本或错误文件名的链接会返回 404。若当前入口仍打不开，请检查网络后通过 [GitHub Issues](https://github.com/sundy-li/rallycut/issues) 反馈链接和错误信息，不要发送账号密码或访问令牌。
+仓库和 Release 安装包已公开，无需邀请或登录。请从[当前版本](https://github.com/sundy-li/rallycut/releases/tag/v0.1.0-alpha.8)的 Assets 下载；历史 Release 已撤下，旧版本或错误文件名的链接会返回 404。若当前入口仍打不开，请检查网络后通过 [GitHub Issues](https://github.com/sundy-li/rallycut/issues) 反馈链接和错误信息，不要发送账号密码或访问令牌。
 
 ## 国内打不开下载页或 GitHub，怎么办？
 
@@ -12,15 +12,15 @@
 
 ## 第一次打开为什么还要下载东西？
 
-桌面 GUI 和安卓正式包都已内置 RallyBall S1617，打开后在本机准备模型，不联网下载。macOS 若缺少视频工具，仍需明确点击后下载 FFmpeg／FFprobe。Windows 完整安装器已包含运行环境；本版 Windows 自动分析尚未接通。完成准备后视频处理都在本机进行，不需要上传比赛视频。skill 分析仍单独下载模型。
+桌面 GUI 和安卓正式包都已内置 RallyBall S1617，打开后在本机准备模型，不联网下载。macOS 若缺少视频工具，仍需明确点击后下载 FFmpeg／FFprobe。Windows 安装包已包含全部组件，不需要再下载。完成准备后视频处理都在本机进行，不需要上传比赛视频。skill 分析仍单独下载模型。
 
 ## 新版会自动安装环境吗？
 
-`v0.1.0-alpha.7` 已包含首次准备流程。先本地检测。桌面 GUI 会把内置模型写入本机目录；缺少视频工具时等你明确点击才下载。准备失败可重试，未就绪不能进入剪辑。本版 Windows 自动分析尚未接通，准备页若提示需要 Apple Silicon，这是当前限制。安卓正式包已内置模型，打开后本地准备。不修改系统 Python 或全局 PATH。
+`v0.1.0-alpha.8` 已包含首次准备流程。先本地检测。桌面 GUI 会把内置模型写入本机目录；缺少视频工具时等你明确点击才下载。准备失败可重试，未就绪不能进入剪辑。Windows 只做本地检查，通过后直接进入项目列表。安卓正式包已内置模型，打开后本地准备。不修改系统 Python 或全局 PATH。
 
-## 当前安装包找不到 Python、FFmpeg 或 FFprobe 怎么办？
+## 安装内容检查未通过或找不到 FFmpeg／FFprobe 怎么办？
 
-先确认使用的是本版完整安装器，而不是单独拷贝出来的 EXE。Windows 安装目录里应有 `runtimes/` 文件夹；免安装备用需要把运行环境 ZIP 放在 EXE 同目录。不要手动 pip 安装或修改系统 PATH 来绕过，优先重新安装本版，用户数据会保留。macOS 可在准备页重试。仍失败时展开并复制完整错误，参考[安装指南](getting-started.zh-CN.md)。
+Windows 安装目录里应有 `runtimes/` 文件夹，单独拷贝 EXE 无法运行。不要手动安装依赖或修改系统 PATH，重新运行安装包即可，用户数据会保留。macOS 可在准备页重试。仍失败时展开并复制完整错误，参考[安装指南](getting-started.zh-CN.md)。
 
 ## 为什么第二次打开仍显示准备页？
 

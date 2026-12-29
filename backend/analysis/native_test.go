@@ -63,7 +63,7 @@ func TestNativeEmbeddedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Model != Model || result.Summary.Method != Model || result.Summary.WeightsSHA256 != WeightsSHA256 {
+	if result.Model != Model || result.Summary.Method != Model || result.Summary.WeightsSHA256 != desktopWeights() {
 		t.Fatal("unexpected native model identity")
 	}
 	t.Logf("%s: %d frames, %d tracks, %d rallies", result.Model, result.Summary.DecodedFrames, len(result.Tracks), len(result.Rallies))

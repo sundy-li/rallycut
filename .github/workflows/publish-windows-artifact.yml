@@ -10,7 +10,7 @@ on:
       version:
         description: 'Matching prerelease version without v'
         required: true
-        default: '0.1.0-alpha.7'
+        default: '0.1.0-alpha.8'
         type: string
 
 permissions:
@@ -51,27 +51,18 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import hashlib,json,os
+          import hashlib,os
           from pathlib import Path
           root=Path('dist');version=os.environ['VERSION']
-          expected={f'RallyCut-{version}-windows-amd64.exe',f'RallyCut-{version}-windows-amd64-setup.exe','RallyCut-runtime-windows-amd64.zip','runtime-bundle.json','SHA256SUMS-windows.txt'}
-          assert {p.name for p in root.iterdir()}==expected
-          def sha(p):
-              h=hashlib.sha256()
-              with p.open('rb') as f:
-                  for b in iter(lambda:f.read(1024*1024),b''):h.update(b)
-              return h.hexdigest()
+          installer=f'RallyCut-{version}-windows-amd64-setup.exe'
+          assert {p.name for p in root.iterdir()}=={installer,'SHA256SUMS-windows.txt'}
           rows=(root/'SHA256SUMS-windows.txt').read_text(encoding='utf-8-sig').splitlines()
-          assert len(rows)==4
-          for row in rows:
-              digest,name=row.split(maxsplit=1);assert name in expected
-              assert sha(root/name)==digest,name
-              print('Verified',name,(root/name).stat().st_size)
-          spec=json.loads((root/'runtime-bundle.json').read_text())['platforms']['windows/amd64']
-          assert spec['id']=='windows-x64-'+version
-          assert sha(root/spec['filename'])==spec['sha256']
+          assert len(rows)==1
+          digest,name=rows[0].split(maxsplit=1);assert name==installer
+          assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest,name
+          print('Verified',name,(root/name).stat().st_size)
           PY
       - name: Publish prerelease against original tested commit
         shell: bash
         run: |
-          gh release create "v$VERSION" --target "$SOURCE_SHA" --prerelease --title "Windows 预制环境测试版 · v$VERSION" --notes-file docs/windows-preview.zh-CN.md dist/*
+          gh release create "v$VERSION" --target "$SOURCE_SHA" --prerelease --title "Windows 测试版 · v$VERSION" --notes-file docs/windows-preview.zh-CN.md dist/*

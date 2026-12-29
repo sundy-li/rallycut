@@ -87,7 +87,7 @@ just skill
 
 桌面端启用单实例锁：再次启动只唤醒已有窗口，避免两个进程同时写同一项目 JSON 与分析缓存。Windows 默认最小窗口为 960×600 DIP；更小工作区按实际 DPI 动态降低最小尺寸，界面同时使用 950／660 断点下的紧凑布局。
 
-此脚本只生成程序 EXE，不下载或分发完整运行环境。完整安装器走 `Windows preview` workflow。开发 EXE 要复用已安装环境，需放在与嵌入的 `bundled-id` 对应的 `runtimes/<id>/` 同级目录；请先退出旧窗口，不覆盖运行中的程序。没有嵌入归档清单但已有展开环境时，仍逐文件校验本地 manifest，缺模型只补模型，不创建第二套 venv／执行 pip。正式发布仍保留嵌入清单的固定哈希约束。
+此脚本只生成程序 EXE，不包含运行环境。完整安装器走 `Windows preview` workflow，构建步骤见 [Windows 内置运行环境](runtime-bundles.md)。开发 EXE 要复用已安装环境，需放在与嵌入的 `bundled-id` 对应的 `runtimes/<id>/` 同级目录；请先退出旧窗口，不覆盖运行中的程序。没有嵌入清单但已有展开环境时，仍逐文件校验本地 manifest，不联网补齐任何组件。正式发布保留嵌入清单的固定哈希约束。
 
 `Test` workflow 的 Windows job 从干净检出运行上述脚本，检查 EXE 的 DPI manifest／图标／版本资源和嵌入前端；执行真实 Job Object 父进程强杀后子孙进程退出、原生工作区 API、DPI／任务栏纯几何、最大化窗口聚焦及环境分支回归。测试窗口是隐藏的合成窗口，不等于 Windows ARM、多显示器 GUI 或真实素材全链路已验收。
 

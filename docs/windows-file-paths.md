@@ -29,7 +29,7 @@
 
 1. `backend/media/picker_test.go`：通过注入的对话框回调，验证中文／空格／符号／emoji／UNC 字符串完全不变；验证取消和错误不同。这是接口边界单测，不是点击真实对话框的 GUI 测试。
 2. `picker_windows_test.go`：在 Windows 中验证 `filepath.Abs` 不把 UNC 路径改成当前磁盘路径。这不证明 Mac 共享服务可达。
-3. `TestWindowsUnicodeProjectImportPreviewExport`：真实安装器安装后，以安装目录的 FFmpeg／FFprobe 创建短合成视频，真实读取中文、空格、特殊符号和 emoji 路径，经过同一个新建项目后处理函数、内容指纹、项目 JSON 持久化／重开、Range 原片预览、人工回合导出和输出探测；校验原片未改。路径来自测试本地 NTFS 目录，不冒充 Mac 网络共享盘或真实比赛素材。
+3. `TestWindowsUnicodeProjectImportPreviewExport`：真实安装器安装后，以安装目录的 FFmpeg／FFprobe 创建短合成视频，真实读取中文、空格、特殊符号和 emoji 路径，经过同一个新建项目后处理函数、内容指纹、项目 JSON 持久化／重开、Range 原片预览、人工回合导出和输出探测，并用安装目录中的 Rust + ONNX 引擎分析同一中文目录下的演示视频；校验原片未改。路径来自测试本地 NTFS 目录，不冒充 Mac 网络共享盘或真实比赛素材。
 4. Windows ARM 虚拟机需要用户实际复测原生多选窗口与 `\\Mac\Home` 共享盘导入。CI 的 x64 runner 不代表 ARM GUI 或 Parallels 共享服务已验收。
 
 ## 升级后如何测试

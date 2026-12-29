@@ -4,5 +4,5 @@
   "bytes": 1049912,
   "sha256": "b899bffd52124ffacc4d56516c8f0f77e401984270e808e82d5275fe04e21a7b",
   "bundling": "approved",
-  "license_reference": "Self-trained by the RallyCut maintainer, who approved bundling it in the shareable Android APK; see docs/licenses.md (Android offline trial)."
+  "license_reference": "Self-trained by the RallyCut maintainer, who approved bundling it in the Android APK and the Windows installer; see docs/licenses.md (Android offline trial)."
 }

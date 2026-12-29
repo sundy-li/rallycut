@@ -119,7 +119,7 @@ import { clampedBoundary, markedRange } from "./lib/marks";
 import { previewSrc, projectFromApi } from "./lib/preview";
 import type { OverlayStream } from "./lib/stream";
 import { SetupScreen } from "./components/SetupScreen";
-import { mergeSetup } from "./lib/setup";
+import { mergeSetup, runtimeDescription } from "./lib/setup";
 import TableMarker from "./components/TableMarker";
 import TrajectoryOverlay, {
   validTableBounds,
@@ -3567,7 +3567,7 @@ export default function App() {
             </p>
             <div className="notice">
               {nativeRuntime
-                ? "本机使用 Rust 和 Core ML 分析视频，使用 FFmpeg 和 FFprobe 处理媒体。"
+                ? runtimeDescription(state.setup)
                 : "本机需要 Python 3.12、OpenCV / NumPy、FFmpeg 和 FFprobe。首次运行 just setup 安装基础依赖，再运行 just setup-model 安装 PyTorch 和官方权重（仅本地验证）。使用说明、模型许可证核查清单与下一步计划见 README / docs。"}
             </div>
             <button

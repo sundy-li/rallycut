@@ -2,12 +2,13 @@ package setup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"rallycut/backend/analysis"
 	"rallycut/backend/storage"
 )
 
@@ -15,7 +16,7 @@ func cachedFixture(t *testing.T, events chan State) (*Provisioner, string, *read
 	t.Helper()
 	root := t.TempDir()
 	p := New(Options{DataDir: t.TempDir(), InstalledRoot: root, Bundle: &BundleSpec{ID: "unit-runtime"}, Emit: func(s State) { events <- s }})
-	python := filepath.Join(root, "python/python.exe")
+	python := windowsEnginePath(root)
 	snapshot := &readyReceipt{Schema: readyReceiptSchema, Identity: "unit-runtime-and-worker", Files: map[string]fileStamp{"python": {Bytes: 123, Modified: 1}}}
 	p.snapshot = func(path string) (readyReceipt, error) {
 		if path != python {
@@ -130,32 +131,52 @@ func TestSuccessOnlyWritesReceiptAfterVerifiedRun(t *testing.T) {
 	}
 }
 func TestLightweightSnapshotTracksPinnedExecutableChanges(t *testing.T) {
-	archive, spec := bundleFixture(t)
-	root := t.TempDir()
-	if err := extractBundle(context.Background(), archive, root, spec); err != nil {
+	root, spec, manifest := bundleFixture(t)
+	p := New(Options{DataDir: t.TempDir(), InstalledRoot: root, Bundle: &spec})
+	engine := windowsEnginePath(root)
+	if _, err := p.readinessSnapshot(engine); err == nil {
+		t.Fatal("accepted an unverified model")
+	}
+	model, err := os.ReadFile(filepath.Join("..", "..", "models", "derived", analysis.ONNXModelFile))
+	if err != nil {
+		t.Skip("pinned ONNX model is not available on this machine")
+	}
+	name := "models/" + analysis.ONNXModelFile
+	if err := os.WriteFile(analysis.ONNXModelPath(engine), model, 0600); err != nil {
 		t.Fatal(err)
 	}
-	p := New(Options{DataDir: t.TempDir(), InstalledRoot: root, Bundle: &spec})
-	// This fixture deliberately has no valid real model; a receipt must not be
-	// generated from executable presence alone.
-	if _, err := p.readinessSnapshot(filepath.Join(root, "python/python.exe")); err == nil {
-		t.Fatal("accepted missing model")
+	manifest.Files[name] = bundleFile{SHA256: hashBytes(model), Bytes: int64(len(model))}
+	spec = writeManifest(t, root, manifest)
+	first, err := p.readinessSnapshot(engine)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var manifest bundleManifest
-	data, _ := os.ReadFile(filepath.Join(root, "bundle-manifest.json"))
-	json.Unmarshal(data, &manifest)
-	if len(manifest.Files) != 3 {
-		t.Fatal("bad fixture")
+	library := filepath.Join(root, "engine", analysis.ORTLibraryFile)
+	stamp := time.Unix(1_000_000, 0)
+	if err := os.Chtimes(library, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	second, err := p.readinessSnapshot(engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := receiptPathKey(library)
+	if first.Files[key] == second.Files[key] {
+		t.Fatal("changed ONNX Runtime library kept the same receipt")
+	}
+	spec.ManifestSHA256 = hashBytes(nil)
+	if _, err := p.readinessSnapshot(engine); err == nil {
+		t.Fatal("accepted a runtime outside the embedded pin")
 	}
 }
 
 // Local/dev builds embed an empty bundle catalog. They still run next to the
-// installed runtime and must not re-run the Python/model probes on every launch.
+// installed runtime and must not re-run the media/model probes on every launch.
 func TestLocalBuildWithoutBundleCatalogStillCachesReadiness(t *testing.T) {
 	events := make(chan State, 16)
 	root := t.TempDir()
 	p := New(Options{DataDir: t.TempDir(), InstalledRoot: root, Emit: func(s State) { events <- s }})
-	python := filepath.Join(root, "python", "python.exe")
+	python := windowsEnginePath(root)
 	snapshot := readyReceipt{Schema: readyReceiptSchema, Identity: "local-runtime", Files: map[string]fileStamp{"python": {Bytes: 1, Modified: 1}}}
 	p.snapshot = func(path string) (readyReceipt, error) {
 		if path != python {

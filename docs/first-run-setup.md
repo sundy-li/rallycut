@@ -2,7 +2,7 @@
 
 > 当前默认桌面构建使用 Rust 引擎和自研 RallyBall S1617 Core ML 模型。正式 GUI 把已校验的 `rallyball-s1617.mlpackage` 打进 `RallyCut.app`，启动时写入数据目录 `RallyCut-RallyBall-S1617/models/`，不让用户在线下载模型。启动检查 FFmpeg／FFprobe 与本地模型前向。下文旧版 Python 下载模型流程仅作历史参考。
 
-本页记录最初的逐项下载／venv 方案，Mac 仍沿用此路径。Windows 新测试版已改为预制 CPU 环境包，详见 [预制环境、续传与回滚](runtime-bundles.md) 和 [Windows 测试说明](windows-preview.zh-CN.md)。网站默认版本统一为 `v0.1.0-alpha.7`，安装步骤以最新版用户指南为准。下面的旧 DirectML、pip、目录布局说明不代表新的 Windows 预制包。
+本页记录最初的逐项下载／venv 方案，Windows 已改为安装器内置 Rust、ONNX Runtime、模型与 FFmpeg，启动只做本地检查，详见 [Windows 内置运行环境](runtime-bundles.md) 和 [Windows 测试说明](windows-preview.zh-CN.md)。网站默认版本统一为 `v0.1.0-alpha.8`，安装步骤以最新版用户指南为准。下面的旧 DirectML、pip、目录布局说明不代表当前 Windows 安装包。
 
 ## 用户看到的流程
 

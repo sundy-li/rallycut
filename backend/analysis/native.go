@@ -57,4 +57,3 @@ func nativeInput(v project.Video) bool {
 	}
 	return false
 }
-

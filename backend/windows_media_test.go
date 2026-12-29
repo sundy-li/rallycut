@@ -30,7 +30,7 @@ func TestWindowsUnicodeProjectImportPreviewExport(t *testing.T) {
 	}
 	t.Setenv("RALLYCUT_FFMPEG", filepath.Join(installed, "bin", "ffmpeg.exe"))
 	t.Setenv("RALLYCUT_FFPROBE", filepath.Join(installed, "bin", "ffprobe.exe"))
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	base := filepath.Join(t.TempDir(), "中文 用户", "生活 #100% & 比赛")
 	if err := os.MkdirAll(base, 0700); err != nil {
@@ -41,16 +41,28 @@ func TestWindowsUnicodeProjectImportPreviewExport(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("generate fixture: %s %v", out, err)
 	}
-	decode := childproc.CommandContext(ctx, filepath.Join(installed, "python", "python.exe"), "-I", "-c", `import cv2,sys
-cap=cv2.VideoCapture(sys.argv[1],cv2.CAP_FFMPEG)
-ok,frame=cap.read()
-cap.release()
-assert ok and frame.shape[:2]==(90,160),'Unicode source decode failed'
-print('real OpenCV Unicode decode OK')`, source)
-	decode.Env = analysis.PythonEnv()
-	if out, err := decode.CombinedOutput(); err != nil {
-		t.Fatalf("Python/OpenCV cannot decode Unicode source: %s %v", out, err)
+	t.Setenv("RALLYCUT_NATIVE_ENGINE", filepath.Join(installed, "engine", "rallycut-engine.exe"))
+	t.Setenv("RALLYCUT_DATA_DIR", filepath.Join(base, "项目 数据"))
+	analysisSource := filepath.Join(base, "合作成 分析 🏓.mp4")
+	demo, err := os.ReadFile(filepath.Join("..", "site", "public", "media", "rallycut-demo.mp4"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(analysisSource, demo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	video, err := media.Inspect(ctx, analysisSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.Run(ctx, video, func(float64, string) {})
+	if err != nil {
+		t.Fatalf("Rust/ONNX cannot analyse Unicode source: %v", err)
+	}
+	if len(result.Tracks) == 0 || len(result.Rallies) == 0 || (result.Summary.Device != "directml" && result.Summary.Device != "onnxruntime") || result.Summary.WeightsSHA256 != analysis.ONNXWeightsSHA256 {
+		t.Fatalf("unexpected Windows analysis: %d tracks, %d rallies, %+v", len(result.Tracks), len(result.Rallies), result.Summary)
+	}
+	t.Logf("ONNX analysis: %d frames in %.1fs, %d tracks, %d rallies", result.Summary.DecodedFrames, result.Summary.ElapsedSeconds, len(result.Tracks), len(result.Rallies))
 	before, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)

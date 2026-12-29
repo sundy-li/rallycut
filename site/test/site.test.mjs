@@ -84,7 +84,7 @@ test('public downloads and dependency limitations remain visible', async () => {
   assert.ok(html.includes('源码与安装包已公开。'));
   assert.ok(html.includes('无需邀请或登录 GitHub 即可下载'));
   assert.ok(html.includes('GitHub 公开仓库'));
-  for (const term of ['Windows 完整安装器已含 Python', 'FFmpeg', '已内置模型', '后续启动跳过准备页', '正式发布者签名／Apple 公证', '内置维护者自训的 RallyBall S1617']) assert.ok(html.includes(term), term);
+  for (const term of ['Windows 安装包已含分析引擎', 'FFmpeg', '已内置模型', '后续启动跳过准备页', '正式发布者签名／Apple 公证', '内置维护者自训的 RallyBall S1617']) assert.ok(html.includes(term), term);
   assert.equal(html.includes('需自行安装 Python'), false);
   assert.ok(config.releaseUrl.endsWith(`/v${config.version}`));
   assert.equal(/<script|<iframe|<form/i.test(html), false);
@@ -185,7 +185,7 @@ test('English landing keeps the same downloads, limits and demo order', async ()
   const html = await fs.readFile(path.join(dist, 'en/index.html'), 'utf8');
   assert.ok(html.includes(config.releaseUrl));
   assert.ok(html.includes(`v${config.version}`));
-  for (const term of ['Source code and installers are public.', 'without an invitation or GitHub sign-in', 'already includes Python, FFmpeg', 'model built in', 'skip the setup page', 'notarized by Apple', "bundle the maintainer's self-trained RallyBall S1617", 'interface is currently in Chinese']) assert.ok(html.includes(term), term);
+  for (const term of ['Source code and installers are public.', 'without an invitation or GitHub sign-in', 'already includes the analysis engine, model and FFmpeg', 'model built in', 'skip the setup page', 'notarized by Apple', "bundle the maintainer's self-trained RallyBall S1617", 'interface is currently in Chinese']) assert.ok(html.includes(term), term);
   assert.equal(/<script|<iframe|<form/i.test(html), false);
   assert.ok(html.indexOf('id="workbench-video"') < html.indexOf('id="export-demo-video"'));
   const hero = html.match(/<section class="hero"[\s\S]*?<\/section>/)?.[0] || '';

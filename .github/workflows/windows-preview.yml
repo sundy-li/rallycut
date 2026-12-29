@@ -6,7 +6,7 @@ on:
       version:
         description: 'Windows test version (without v)'
         required: true
-        default: '0.1.0-alpha.7'
+        default: '0.1.0-alpha.8'
         type: string
   workflow_call:
     inputs:
@@ -41,7 +41,7 @@ jobs:
     needs: native
     name: Windows x64 environment and installer
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       VERSION: ${{ inputs.version }}
     steps:
@@ -62,26 +62,18 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - uses: extractions/setup-just@v2
       - name: Test environment provisioning logic
-        run: go test ./backend/setup ./backend/media ./backend/childproc ./backend/runtimeenv ./backend/export
+        run: go test ./backend/analysis ./backend/setup ./backend/media ./backend/childproc ./backend/runtimeenv ./backend/export
       - name: Test maintained installer contract
         run: python -m unittest discover -s tests/packaging -v
       - uses: actions/download-artifact@v4
         with:
           name: windows-native-engine
           path: build/native/x86_64-pc-windows-gnu/engine
-      - name: Build our relocatable CPU runtime, dependency lock and file hashes
+      - name: Stage and smoke-test the Rust + ONNX runtime
         shell: pwsh
         run: |
           python scripts/build_windows_runtime.py 2>&1 | Tee-Object -FilePath windows-runtime-build.log
-          if ($LASTEXITCODE -ne 0) { throw 'Portable runtime build failed' }
-      - name: Verify relocated Windows runtime files
-        shell: pwsh
-        env:
-          RALLYCUT_BUNDLE_E2E: '1'
-        run: |
-          $env:RALLYCUT_BUNDLE_PATH = (Resolve-Path 'build/runtime-output/RallyCut-runtime-windows-amd64.zip').Path
-          go test -v ./backend/setup -run '^TestPrebuiltBundleInstallation$' -count=1 -timeout 18m 2>&1 | Tee-Object -FilePath windows-environment-test.log
-          if ($LASTEXITCODE -ne 0) { throw 'Relocated Windows runtime verification failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Windows runtime build failed' }
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
       - name: Install NSIS and expose it to Git Bash
@@ -100,17 +92,16 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |
-          $env:RALLYCUT_TEST_EXE = (Resolve-Path "build/release/RallyCut-$env:VERSION-windows-amd64.exe").Path
+          $env:RALLYCUT_TEST_EXE = (Resolve-Path "build/bin/RallyCut.exe").Path
           go test -v . ./backend ./backend/childproc -count=1 -timeout 3m
           if ($LASTEXITCODE -ne 0) { throw 'Packaged native resource or Windows regression test failed' }
-      - name: Smoke-test installer, payload and uninstall data preservation
+      - name: Smoke-test installer, analysis and uninstall data preservation
         shell: pwsh
-        timeout-minutes: 15
+        timeout-minutes: 35
         run: |
-          $root = 'build/release'
-          $app = Join-Path $root "RallyCut-$env:VERSION-windows-amd64.exe"
-          $installer = Join-Path $root "RallyCut-$env:VERSION-windows-amd64-setup.exe"
-          if (!(Test-Path $app) -or !(Test-Path $installer)) { throw 'Both EXEs must be built' }
+          $app = 'build/bin/RallyCut.exe'
+          $installer = "build/release/RallyCut-$env:VERSION-windows-amd64-setup.exe"
+          if (!(Test-Path $installer)) { throw 'Installer was not built' }
           $bytes = [IO.File]::ReadAllBytes((Resolve-Path $app))
           $pe = [BitConverter]::ToInt32($bytes, 0x3c)
           if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664) { throw 'Application is not x64' }
@@ -120,36 +111,31 @@ jobs:
           if ((Get-FileHash $app).Hash -ne (Get-FileHash $installed).Hash) { throw 'Installer did not install the correct payload' }
           $spec = (Get-Content 'build/runtime-output/runtime-bundle.json' -Raw | ConvertFrom-Json).platforms.'windows/amd64'
           $runtime = Join-Path (Split-Path $installed) "runtimes\$($spec.id)"
-          if (!(Test-Path (Join-Path $runtime 'python\python.exe'))) { throw 'Installer did not expand Python before first launch' }
           if ((Get-FileHash (Join-Path $runtime 'bundle-manifest.json')).Hash.ToLowerInvariant() -ne $spec.manifest_sha256) { throw 'Installed environment manifest differs' }
-          if (Test-Path (Join-Path (Split-Path $installed) 'runtime-payload.zip')) { throw 'Installer left a second first-run extraction step' }
           $env:RALLYCUT_INSTALLED_ROOT = $runtime
-          go test -v ./backend/setup -run '^TestInstalledRuntimeFirstUse$' -count=1 -timeout 12m
-          if ($LASTEXITCODE -ne 0) { throw 'First-use did not recognize the real installed runtime' }
-          go test -v ./backend -run '^TestWindowsUnicodeProjectImportPreviewExport$' -count=1 -timeout 5m
-          if ($LASTEXITCODE -ne 0) { throw 'Windows Unicode import, project reopen, preview or export failed' }
-          $data = Join-Path $env:APPDATA 'RallyCut'
+          go test -v ./backend/setup -run '^TestInstalledRuntimeFirstUse$' -count=1 -timeout 8m 2>&1 | Tee-Object -FilePath windows-environment-test.log
+          if ($LASTEXITCODE -ne 0) { throw 'First-use did not verify the real installed runtime' }
+          go test -v ./backend -run '^TestWindowsUnicodeProjectImportPreviewExport$' -count=1 -timeout 22m 2>&1 | Tee-Object -FilePath windows-environment-test.log -Append
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Unicode analysis, import, project reopen, preview or export failed' }
+          $data = Join-Path $env:APPDATA 'RallyCut-RallyBall-S1617'
           New-Item -ItemType Directory -Force -Path $data | Out-Null
           $marker = Join-Path $data 'installer-preview-marker.txt'
           Set-Content -Path $marker -Value 'preserve user data'
           $uninstaller = Join-Path (Split-Path $installed) 'uninstall.exe'
           $p = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
-          if ($p.ExitCode -ne 0 -or (Test-Path $installed)) { throw 'Uninstaller did not remove application' }
+          if ($p.ExitCode -ne 0 -or (Test-Path $installed) -or (Test-Path $runtime)) { throw 'Uninstaller did not remove application' }
           if (!(Test-Path $marker)) { throw 'Uninstaller deleted application data' }
           Remove-Item $marker
-      - name: Require installer and record checksums
+      - name: Require the single installer and record its checksum
         shell: pwsh
         run: |
           $root = 'build/release'
-          $app = Join-Path $root "RallyCut-$env:VERSION-windows-amd64.exe"
-          $installer = Join-Path $root "RallyCut-$env:VERSION-windows-amd64-setup.exe"
-          if (!(Test-Path $app) -or !(Test-Path $installer)) { throw 'Both portable EXE and NSIS installer are required' }
-          $lines = Get-ChildItem $root -File | Where-Object { $_.Name -notlike 'SHA256SUMS*' } | Sort-Object Name | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($_.Name)"
-          }
-          $lines | Set-Content -Encoding utf8NoBOM (Join-Path $root 'SHA256SUMS-windows.txt')
-      - name: Upload installer and portable application
+          $name = "RallyCut-$env:VERSION-windows-amd64-setup.exe"
+          $files = @(Get-ChildItem $root -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne $name) { throw "Expected only $name" }
+          $hash = (Get-FileHash $files[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding utf8NoBOM (Join-Path $root 'SHA256SUMS-windows.txt')
+      - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: windows-preview-${{ inputs.version }}

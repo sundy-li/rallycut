@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -103,6 +104,23 @@ func BackendIdentity(dataDir string) string {
 			fmt.Fprintf(hash, "binary:%x\n", sha256.Sum256(data))
 		}
 	}
+	if ONNXSupported() {
+		engine := nativeEngine(dataDir)
+		hash.Write([]byte("onnxruntime-directml-fp32\n"))
+		for _, path := range []string{ONNXModelPath(engine), ortLibraryPath(engine), directMLPath(engine)} {
+			if engine == "" {
+				fmt.Fprintf(hash, "onnx:%s:missing\n", filepath.Base(path))
+				continue
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				fmt.Fprintf(hash, "onnx:%s:missing\n", filepath.Base(path))
+				continue
+			}
+			fmt.Fprintf(hash, "onnx:%s:%x\n", filepath.Base(path), sha256.Sum256(data))
+		}
+		return hex.EncodeToString(hash.Sum(nil))[:16]
+	}
 	model := CoreMLPackagePath(dataDir)
 	for _, name := range []string{"Manifest.json", "Data/com.apple.CoreML/model.mlmodel", "Data/com.apple.CoreML/weights/weight.bin"} {
 		data, err := os.ReadFile(filepath.Join(model, name))
@@ -178,8 +196,8 @@ func runObserved(ctx context.Context, v project.Video, progress func(float64, st
 		return nil, err
 	}
 	cmd := childproc.CommandContext(ctx, engine, v.Path, fmt.Sprint(v.Duration), "desktop", "16", fmt.Sprint(bgrWorkers(runtime.NumCPU())))
-	env := append(os.Environ(), "RC_BENCH_PACKAGE="+packagePath, "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath,
-		"RALLYCUT_DESKTOP_MODEL="+Model, "RALLYCUT_DESKTOP_WEIGHTS="+WeightsSHA256)
+	env := append(engineEnv(engine, packagePath), "RALLYCUT_JOB_ID="+req.JobID, "RALLYCUT_AUDIO_WAV="+req.AudioPath,
+		"RALLYCUT_DESKTOP_MODEL="+Model, "RALLYCUT_DESKTOP_WEIGHTS="+desktopWeights())
 	// Drop candidates at spots that keep firing (lamps, reflections); see engine/core/src/hotspots.rs.
 	// and keep candidates near the Rust-calibrated main table (engine/core/src/play_zone.rs).
 	env = append(env, "RALLYCUT_HOTSPOTS=1", "RALLYCUT_TABLE=1") // see Postprocess
@@ -198,9 +216,28 @@ func runObserved(ctx context.Context, v project.Video, progress func(float64, st
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("分析进程启动失败: %w", err)
 	}
-	result, parseErr := parseObserved(stdout, req.JobID, v.Duration, progress, performance, partial)
+	report := progress
+	if ONNXSupported() {
+		report = func(p float64, message string) {
+			if message == "Rust / Core ML" {
+				message = "Rust / ONNX Runtime"
+			}
+			progress(p, message)
+		}
+	}
+	result, parseErr := parseObserved(stdout, req.JobID, v.Duration, report, performance, partial)
 	if parseErr == nil && result.Model != Model {
 		parseErr = fmt.Errorf("返回的检测器与请求不一致")
+	}
+	if parseErr == nil && ONNXSupported() {
+		// The engine's desktop summary describes Core ML; this run used the
+		// pinned FP32 ONNX export. DirectML is preferred, CPU is the fallback.
+		device := ortDevice(stderr.Bytes())
+		if device == "" {
+			parseErr = fmt.Errorf("Windows 推理后端未报告")
+		} else {
+			result.Summary.Device, result.Summary.Precision, result.Summary.BatchSize = device, "fp32", 1
+		}
 	}
 	if parseErr != nil && cmd.Process != nil {
 		_ = cmd.Cancel()
@@ -210,6 +247,9 @@ func runObserved(ctx context.Context, v project.Video, progress func(float64, st
 		return nil, ctx.Err()
 	}
 	if parseErr != nil {
+		if ONNXSupported() && (waitErr != nil || stderr.Len() > 0) {
+			return nil, errors.New(probeFailure(ctx, parseErr.Error(), stderr.Bytes(), waitErr))
+		}
 		return nil, parseErr
 	}
 	if waitErr != nil {
@@ -258,7 +298,7 @@ func Validate(r *Result, duration float64) error {
 	if r.Summary.HardwareDecode && r.Summary.Decoder != "videotoolbox" && r.Summary.Decoder != "rust-ffmpeg" {
 		return fmt.Errorf("硬件解码来源不匹配")
 	}
-	if r.Model == Model && r.Summary.WeightsSHA256 != WeightsSHA256 && r.Summary.WeightsSHA256 != SourceWeightsSHA256 {
+	if r.Model == Model && r.Summary.WeightsSHA256 != WeightsSHA256 && r.Summary.WeightsSHA256 != SourceWeightsSHA256 && r.Summary.WeightsSHA256 != ONNXWeightsSHA256 {
 		return fmt.Errorf("预训练权重来源不匹配")
 	}
 	if len(r.Rallies) > 0 && len(r.Tracks) == 0 {

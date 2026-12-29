@@ -30,6 +30,17 @@ export const NATIVE_SETUP_STEPS: SetupStep[] = [
   { id: "verify", label: "模型加载与运行自检" },
 ];
 
+export function isWindowsRuntime(state: SetupState | undefined): boolean {
+  return (
+    state?.runtime_mode === "native" && !!state.platform?.startsWith("Windows")
+  );
+}
+
+export function runtimeDescription(state: SetupState | undefined): string {
+  const engine = isWindowsRuntime(state) ? "DirectML" : "Core ML";
+  return `本机使用 Rust 和 ${engine} 分析视频，使用 FFmpeg 和 FFprobe 处理媒体。`;
+}
+
 export type SetupStepStatus = "done" | "active" | "pending" | "failed";
 
 export function setupSteps(
@@ -55,7 +66,10 @@ export function setupSteps(
       }
       if (
         ready(item.id) ||
-        (state.state === "running" && current >= 0 && index < current)
+        (state.state === "running" &&
+          !isWindowsRuntime(state) &&
+          current >= 0 &&
+          index < current)
       ) {
         return { ...item, status: "done" };
       }

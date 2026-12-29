@@ -1,7 +1,7 @@
 ﻿# Build a Windows desktop EXE using the standard Wails resource pipeline.
 # A clean checkout has no frontend/dist/index.html. Always build it first;
 # never embed stale local assets or assume a plain Go build adds PE resources.
-# This builds an EXE, not a portable runtime/installer. For a full distribution
+# This builds only the EXE, without the runtime. For a full distribution
 # use the Windows preview workflow or `just package-windows`.
 param(
     [string]$Go = "",

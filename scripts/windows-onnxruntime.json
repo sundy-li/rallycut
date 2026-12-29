@@ -1,0 +1,18 @@
+{
+  "version": "1.22.0",
+  "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/Microsoft.ML.OnnxRuntime.DirectML.1.22.0.nupkg",
+  "bytes": 17885648,
+  "sha256": "b38d92c31d202d1dc772af9416fe30b6abae8527651e742c380c2d131e5f1817",
+  "files": {
+    "onnxruntime.dll": {"bytes": 16471584, "sha256": "95366724919f4e95ecc60010912ed538ad9804b6683fbd0aad389749102834b9"},
+    "onnxruntime_providers_shared.dll": {"bytes": 22048, "sha256": "dea79756b1ef0deb317115aa5da45eca8946eafcf1be2dbd9fa3b309551faae5"},
+    "DirectML.dll": {"bytes": 18527776, "sha256": "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1"}
+  },
+  "directml": {
+    "version": "1.15.4",
+    "url": "https://globalcdn.nuget.org/packages/microsoft.ai.directml.1.15.4.nupkg",
+    "bytes": 202292617,
+    "sha256": "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9",
+    "member": "bin/x64-win/DirectML.dll"
+  }
+}

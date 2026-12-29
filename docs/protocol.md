@@ -37,6 +37,7 @@ UTF-8 JSON Lines；stdin 一条请求，stdout 只允许协议事件，stderr �
 - `confidence` 为 0–1 的**启发式证据强度**，不是模型概率 / 准确率；`score` 为 0–100 的粗排分数。
 - `tracks` 每项 `{id,points:[{t,x,y,confidence}]}`；`x,y` 为 0–1 归一化原画面坐标，`t` 严格递增且位于视频时长内，每段 3–60 点。
 - `summary` 记录实际解码/评分帧数、候选轨迹数、音频瞬态数、可选球桌矩形和警告，新增 `table_mode/geometry_available/unscored_frames`。旧预校准字段只在显式模式成功时存在，默认 `calibration_strategy=not_required`。球桌预校准另记录 `calibration_method` / `calibration_samples` / `calibration_last_timestamp`；后段跳搜另记录 `calibration_jump_samples/jump_windows/jump_budget/search_extent_seconds`（均带 `calibration_` 前缀）及 `*_then_jump` 策略；检查到的最远位置不是连续覆盖。`calibration_first_timestamp/last_timestamp` 给出选中支撑的实际 PTS 范围。预校准不消耗正式分析帧，推理从原片 0 秒重新开始。无候选的结果是合法结果，不用假片段填充。
+- Windows x64 的摘要为 `device=directml` 或回退时的 `device=onnxruntime`、`precision=fp32`、`batch_size=1`，`weights_sha256` 是 `models/rallyball-onnx.json` 中的 ONNX 哈希。Go 校验同时接受 Core ML、原始权重和 ONNX 这三种同一模型的哈希。
 - `summary.decoder` 标识解码路径，`hardware_decode` 标识是否实际解出了硬件帧。Go 接受 PyAV 的 `videotoolbox` 和桌面 Rust 引擎的 `rust-ffmpeg` 上报硬解；Rust 软件解码同样使用 `rust-ffmpeg`，但 `hardware_decode` 为 `false`。其他解码器不得上报硬解。
 - Go 校验协议、任务 ID、模型、时间、坐标、摘要和非空回合的轨迹证据，限制单行结果为 32 MiB。候选中的明确 `table_bounds=[]` 即使不带新轨迹也必须转发，用于切镜/丢失几何后的清除；UI 不得回填上次分析/上一镜头 ROI。
 

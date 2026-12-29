@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-// The provisioning tests exercise the legacy Python/model setup flow. The
-// shipped desktop build uses the native Rust + RallyBall path instead.
+// Shared setup state-machine tests use the default native flow; Windows
+// installer tests opt in with useWindowsRuntime.
 func TestMain(m *testing.M) {
+	windowsRuntime = false
 	os.Setenv("RALLYCUT_RUNTIME", "python")
 	os.Exit(m.Run())
 }

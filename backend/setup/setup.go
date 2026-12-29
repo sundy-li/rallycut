@@ -61,8 +61,7 @@ type Options struct {
 	Emit               func(State)
 	ForceManagedPython bool        // Fresh-install integration tests must not reuse host Python.
 	ForceManagedMedia  bool        // Also exercise FFmpeg / FFprobe downloads on developer machines.
-	Bundle             *BundleSpec // A build-pinned portable runtime, never a server-selected executable.
-	BundlePath         string      // Explicit local/offline bundle path for release verification.
+	Bundle             *BundleSpec // A build-pinned installed runtime, never a server-selected executable.
 	InstalledRoot      string      // An expanded installer payload, also injectable by tests.
 }
 
@@ -83,7 +82,10 @@ type Provisioner struct {
 	verifyEngine     func(context.Context, string) error
 	extractConverter func(string) (string, error)
 	noEmbeddedBundle bool // Tests exercise local builds even in pinned release CI.
+	windows          bool // Everything ships in the Windows installer's runtime tree.
 }
+
+var windowsRuntime = analysis.ONNXSupported()
 
 func New(options Options) *Provisioner {
 	if options.Log == nil {
@@ -96,7 +98,19 @@ func New(options Options) *Provisioner {
 	p.run, p.inspect, p.snapshot = p.provision, p.inspectRuntime, p.readinessSnapshot
 	p.verifyModel, p.verifyEngine = analysis.VerifyCoreMLFiles, analysis.VerifyStandalone
 	p.extractConverter = vision.ExtractConverter
+	if windowsRuntime {
+		p.useWindowsRuntime()
+	}
 	return p
+}
+
+func (p *Provisioner) useWindowsRuntime() {
+	p.windows = true
+	engine := func() string { return windowsEnginePath(p.expandedRoot()) }
+	p.verifyModel = func(string) error { return analysis.VerifyONNXModel(engine()) }
+	p.verifyEngine = func(ctx context.Context, dir string) error {
+		return analysis.VerifyStandaloneEngine(ctx, dir, engine())
+	}
 }
 
 func (p *Provisioner) runtimeDir() string { return filepath.Join(p.options.DataDir, "runtime") }
@@ -189,6 +203,9 @@ func (p *Provisioner) inspectNative(ctx context.Context) (string, []CheckItem) {
 }
 
 func (p *Provisioner) inspectRuntime(ctx context.Context) (string, []CheckItem) {
+	if p.windows {
+		return p.inspectWindows(ctx)
+	}
 	if analysis.Standalone() {
 		return p.inspectNative(ctx)
 	}
@@ -315,7 +332,11 @@ func (p *Provisioner) Detect(ctx context.Context) {
 		p.mu.Lock()
 		p.running = false
 		p.state = State{State: "required", Step: "check", Message: "首次使用需要准备运行环境", Platform: platformName(), Checks: checks, Network: true}
-		if isNativeChecks(checks) {
+		if p.windows {
+			p.state.State, p.state.Step, p.state.Network = "failed", "verify", false
+			p.state.Message = "已安装的运行环境未通过检查"
+			p.state.Error = checkDetail(checks, "verify")
+		} else if isNativeChecks(checks) {
 			mediaReady, modelReady := checkReady(checks, "media"), checkReady(checks, "model")
 			switch {
 			case !mediaReady && !modelReady:
@@ -400,9 +421,13 @@ func (p *Provisioner) Start(parent context.Context) {
 	if !checkReady(p.state.Checks, "media") {
 		step, message = "media", "准备视频处理工具（FFmpeg / FFprobe）…"
 	}
+	network := !checkReady(p.state.Checks, "media")
+	if p.windows {
+		step, message, network = "verify", "重新检查已安装的运行环境…", false
+	}
 	p.running = true
 	p.invalidateReceipt()
-	p.state = State{State: "running", Step: step, Platform: platformName(), Checks: p.state.Checks, Progress: 0.02, Message: message, Network: !checkReady(p.state.Checks, "media")}
+	p.state = State{State: "running", Step: step, Platform: platformName(), Checks: p.state.Checks, Progress: 0.02, Message: message, Network: network}
 	state := p.snapshotLocked()
 	p.wg.Add(1)
 	p.mu.Unlock()
@@ -445,6 +470,9 @@ func (p *Provisioner) Start(parent context.Context) {
 func (p *Provisioner) provision(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if p.windows {
+		return p.provisionWindows(ctx)
 	}
 	p.update(0.02, "media", "检查视频处理工具…", "")
 	if !p.mediaReady(ctx) {

@@ -28,7 +28,7 @@ When manual and machine rallies overlap at export, choose **“Manual rallies ov
 
 **Overrides happen at export and don't change the project timeline. An overridden rally is dropped as a whole, not just trimmed where it overlaps.** See the [quick start](getting-started.en.md) for an example.
 
-Videos are processed on your computer and never uploaded. Automatic results still need a replay to check. First-run setup needs internet access and your explicit confirmation: the full Windows installer already has its dependencies and only adds the missing model, while macOS prepares a private environment. You don't install Python or FFmpeg by hand. Manual cuts don't get a ball trajectory automatically. The GitHub repository and installers are public and can be downloaded without an invitation or sign-in; if GitHub is hard to reach, ask the maintainer for the same installer and its checksum.
+Videos are processed on your computer and never uploaded. Automatic results still need a replay to check. The single Windows installer includes the engine, model and video tools; macOS bundles the model and downloads video tools only with your confirmation. You don't install Python or FFmpeg by hand. Manual cuts don't get a ball trajectory automatically. The GitHub repository and installers are public and can be downloaded without an invitation or sign-in; if GitHub is hard to reach, ask the maintainer for the same installer and its checksum.
 
 ## Developers and maintainers
 

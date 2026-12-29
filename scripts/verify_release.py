@@ -44,15 +44,21 @@ def verify_android_apk(apk):
             raise ValueError('Official Android APK must not request INTERNET')
 
 
+def verify_windows_installer(installer):
+    # The bundled engine and model are exercised from the installed copy in windows-preview.yml.
+    with installer.open('rb') as stream:
+        head = stream.read(1024 * 1024)
+    if not head.startswith(b'MZ') or b'\xef\xbe\xad\xdeNullsoftInst' not in head:
+        raise ValueError('Windows package is not an NSIS installer')
+
+
 def verify(root, version):
     if not re.fullmatch(r'\d+\.\d+\.\d+-[A-Za-z0-9.-]+', version):
         raise ValueError('Invalid prerelease version')
     # The agent skill is built on the macOS runner (it bundles rallycut-cli
     # for every platform) and listed in the macOS checksum file.
     mac = {f'RallyCut-{version}-macos-universal.zip', f'rallycut-skill-{version}.skill'}
-    win = {f'RallyCut-{version}-windows-amd64.exe',
-           f'RallyCut-{version}-windows-amd64-setup.exe',
-           'RallyCut-runtime-windows-amd64.zip', 'runtime-bundle.json'}
+    win = {f'RallyCut-{version}-windows-amd64-setup.exe'}
     android = {f'RallyCut-{version}-android-arm64.apk'}
     expected = mac | win | android | {'SHA256SUMS-macos.txt', 'SHA256SUMS-windows.txt', 'SHA256SUMS-android.txt'}
     actual = {p.name for p in root.iterdir()}
@@ -72,12 +78,7 @@ def verify(root, version):
             raise ValueError(f'Incomplete {platform} checksum coverage')
     verify_macos_zip(root / f'RallyCut-{version}-macos-universal.zip')
     verify_android_apk(root / f'RallyCut-{version}-android-arm64.apk')
-    spec = json.loads((root / 'runtime-bundle.json').read_text())['platforms']['windows/amd64']
-    if spec['id'] != f'windows-x64-{version}' or spec['filename'] != 'RallyCut-runtime-windows-amd64.zip':
-        raise ValueError('Runtime version or filename does not match release')
-    runtime = root / spec['filename']
-    if sha256(runtime) != spec['sha256'] or runtime.stat().st_size != spec['bytes']:
-        raise ValueError('Runtime catalog does not match payload')
+    verify_windows_installer(root / f'RallyCut-{version}-windows-amd64-setup.exe')
 
 
 if __name__ == '__main__':

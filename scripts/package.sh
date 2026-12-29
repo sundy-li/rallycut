@@ -82,26 +82,35 @@ case "$target" in
         exit 1
         ;;
     esac
-    args=(-clean -platform windows/amd64 -ldflags "$ldflags")
-    if command -v makensis >/dev/null 2>&1; then
-      args+=(-nsis)
-    else
-      echo "提示：未找到 makensis（NSIS），只生成免安装 exe。"
+    command -v makensis >/dev/null 2>&1 || {
+      echo "Windows 安装包需要 makensis（NSIS）。" >&2
+      exit 1
+    }
+    id="windows-x64-${version}"
+    manifest=build/runtime-stage/bundle-manifest.json
+    [[ -f $manifest && -f build/windows/installer/runtime-layout.nsh ]] || {
+      echo "缺少 Windows 运行环境：先运行 VERSION=$version python scripts/build_windows_runtime.py" >&2
+      exit 1
+    }
+    digest="$(sha256sum "$manifest" | awk '{print $1}')"
+    if [[ "$(tr -d '\r\n' < backend/runtimeenv/bundled-id.txt)" != "$id" ]] ||
+      ! grep -q "\"$id\"" build/windows/installer/runtime-layout.nsh ||
+      ! grep -q "\"$id\"" backend/setup/runtime-bundle.json ||
+      ! grep -q "\"$digest\"" backend/setup/runtime-bundle.json; then
+      echo "Windows 运行环境与 $id 不匹配，请重新运行 scripts/build_windows_runtime.py" >&2
+      exit 1
     fi
-    echo "构建 Windows amd64 包…"
-    wails build "${args[@]}"
+    echo "构建 Windows amd64 安装包…"
+    wails build -clean -platform windows/amd64 -ldflags "$ldflags" -nsis
     verify_production build/bin/RallyCut.exe
-    cp build/bin/RallyCut.exe "$out/RallyCut-${version}-windows-amd64.exe"
-    if [[ -f build/runtime-output/RallyCut-runtime-windows-amd64.zip ]]; then
-      cp build/runtime-output/RallyCut-runtime-windows-amd64.zip "$out/"
-      cp build/runtime-output/runtime-bundle.json "$out/"
-    fi
-    echo "产物：$out/RallyCut-${version}-windows-amd64.exe"
-    for installer in build/bin/*installer*.exe; do
-      [[ -e "$installer" ]] || continue
-      cp "$installer" "$out/RallyCut-${version}-windows-amd64-setup.exe"
-      echo "产物：$out/RallyCut-${version}-windows-amd64-setup.exe"
-    done
+    installer=build/bin/RallyCut-amd64-installer.exe
+    [[ -f $installer ]] || {
+      echo "没有生成 $installer" >&2
+      exit 1
+    }
+    rm -f "$out/runtime-bundle.json"
+    cp "$installer" "$out/RallyCut-${version}-windows-amd64-setup.exe"
+    echo "产物：$out/RallyCut-${version}-windows-amd64-setup.exe"
     ;;
   *)
     echo "未知目标：$target（可用：auto、macos、windows）" >&2

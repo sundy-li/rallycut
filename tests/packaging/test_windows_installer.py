@@ -1,5 +1,8 @@
 """Contract checks for the maintained NSIS source, not an ARM execution test."""
+import json
 from pathlib import Path
+import re
+import runpy
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,6 +35,23 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn('File /r /x bundle-manifest.json', self.source)
         self.assertLess(self.source.index('File /r /x bundle-manifest.json'), self.source.index('File "/oname=${PRODUCT_EXECUTABLE}"'))
         self.assertNotIn('File "/oname=runtime-payload.zip"', self.source)
+
+    def test_runtime_is_rust_onnx_without_python(self):
+        builder = runpy.run_path(str(ROOT / 'scripts/build_windows_runtime.py'))
+        source = (ROOT / 'scripts/build_windows_runtime.py').read_text(encoding='utf-8')
+        go = (ROOT / 'backend/setup/bundle.go').read_text(encoding='utf-8')
+        self.assertNotIn('python.exe', source)
+        self.assertIn("smoke_test(exe, STAGE / 'models' / MODEL)", source)
+        ort = json.loads((ROOT / 'scripts/windows-onnxruntime.json').read_text(encoding='utf-8'))
+        self.assertIn('onnxruntime.dll', ort['files'])
+        self.assertIn('DirectML.dll', ort['files'])
+        self.assertEqual(ort['directml']['member'], 'bin/x64-win/DirectML.dll')
+        self.assertIn('engine/vcruntime140.dll', go)
+        self.assertEqual(builder['MODEL'], 'RallyBall-S1617.onnx')
+
+    def test_single_windows_download(self):
+        package = (ROOT / 'scripts/package.sh').read_text(encoding='utf-8')
+        self.assertEqual(set(re.findall(r'RallyCut-\$\{version\}-windows-amd64[^"]*', package)), {'RallyCut-${version}-windows-amd64-setup.exe'})
 
     def test_generated_tools_are_not_committed(self):
         ignore = (ROOT / '.gitignore').read_text()

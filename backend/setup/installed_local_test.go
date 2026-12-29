@@ -9,42 +9,51 @@ import (
 	"testing"
 )
 
-func TestLocalInstalledMissingModelNeverBootstrapsPython(t *testing.T) {
-	archive, spec := bundleFixture(t)
-	root := t.TempDir()
-	if err := extractBundle(context.Background(), archive, root, spec); err != nil {
+func TestWindowsRuntimeNeverDownloads(t *testing.T) {
+	root, spec, _ := bundleFixture(t)
+	if err := os.Remove(filepath.Join(root, "engine", "msvcp140.dll")); err != nil {
 		t.Fatal(err)
 	}
-	var messages []string
-	p := New(Options{DataDir: t.TempDir(), InstalledRoot: root, Emit: func(s State) { messages = append(messages, s.Message) }})
-	p.noEmbeddedBundle = true
-	// Source checkout: no release archive catalog. A canceled operation must go
-	// straight to validating the installed runtime, never download uv or run pip.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err := p.provision(ctx)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("wrong installed preparation branch: %v", err)
+	events := make(chan State, 32)
+	p := New(Options{DataDir: t.TempDir(), InstalledRoot: root, Bundle: &spec, Emit: func(s State) { events <- s }})
+	p.useWindowsRuntime()
+	p.Detect(context.Background())
+	s := waitEvent(t, events, "failed")
+	p.Wait()
+	if s.Network || s.State == "ready" || s.Error == "" {
+		t.Fatalf("broken Windows runtime was not reported offline: %+v", s)
 	}
-	for _, message := range messages {
-		if strings.Contains(message, "下载环境准备工具") || strings.Contains(message, "虚拟环境") {
-			t.Fatalf("installed runtime bootstrapped a second Python: %s", message)
-		}
+	p.Start(context.Background())
+	s = waitEvent(t, events, "failed")
+	p.Wait()
+	if s.Network || !strings.Contains(s.Error, "环境自检未通过") {
+		t.Fatalf("retry lost the Windows failure: %+v", s)
 	}
 	if _, err := os.Stat(p.runtimeDir()); !os.IsNotExist(err) {
-		t.Fatal("created a second runtime before model setup")
+		t.Fatal("Windows setup created a second runtime")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := p.provision(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation ignored: %v", err)
 	}
 }
-func TestUnpinnedLocalRuntimeStillVerifiesEveryFile(t *testing.T) {
-	archive, spec := bundleFixture(t)
-	root := t.TempDir()
-	if err := extractBundle(context.Background(), archive, root, spec); err != nil {
-		t.Fatal(err)
+
+func TestWindowsRuntimeMissingIsExplained(t *testing.T) {
+	p := New(Options{DataDir: t.TempDir()})
+	p.useWindowsRuntime()
+	_, checks := p.inspect(context.Background())
+	if allReady(checks) || !strings.Contains(checkDetail(checks, "verify"), "安装包") {
+		t.Fatalf("missing runtime was not explained: %+v", checks)
 	}
+}
+
+func TestUnpinnedLocalRuntimeStillVerifiesEveryFile(t *testing.T) {
+	root, _, _ := bundleFixture(t)
 	if err := verifyInstalledFiles(context.Background(), root, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "python", "python.exe"), []byte("broken"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "bin", "ffmpeg.exe"), []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := verifyInstalledFiles(context.Background(), root, nil); err == nil {

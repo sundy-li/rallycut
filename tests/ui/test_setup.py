@@ -104,6 +104,20 @@ def main():
         importButton.click()
         expect(page.locator('.project-home')).to_be_visible()
         assert page.evaluate("window.__setupCalls.filter(x=>x==='import').length")==2
+        checks="[{id:'media',label:'media',ready:true},{id:'model',label:'model',ready:true},{id:'verify',label:'verify',ready:false}]"
+        page.evaluate(f"window.__setSetup({{state:'failed',runtime_mode:'native',step:'verify',progress:0,message:'已安装的运行环境未通过检查',error:'Rust 模型运行自检失败',checks:{checks}}})")
+        expect(page.get_by_role('heading',name='安装内容检查未通过')).to_be_visible()
+        expect(page.locator('.setup-consent')).not_to_contain_text('下载')
+        expect(page.get_by_role('button',name='重新检测',exact=True)).to_have_count(0)
+        page.get_by_role('button',name='重新检查',exact=True).click()
+        page.evaluate("window.__setSetup({state:'running',step:'verify',message:'重新检查已安装的运行环境…'})")
+        expect(page.get_by_role('heading',name='正在检查安装内容')).to_be_visible()
+        page.evaluate("window.__setSetup({state:'ready',step:'ready',progress:1,indeterminate:false});window.__resolveStart()")
+        expect(page.locator('.project-home')).to_be_visible()
+        page.evaluate("window.__setSetup({platform:'macOS'})")
+        page.evaluate(f"window.__setSetup({{state:'failed',step:'verify',error:'自检失败',checks:{checks}}})")
+        expect(page.get_by_role('heading',name='模型运行检查未通过')).to_be_visible()
+        expect(page.get_by_role('button',name='重新检测',exact=True)).to_be_visible()
         assert not errors,errors
         browser.close()
     print('PASS: consent required, unavailable workspace/shortcuts, real phase progress, failure/recheck/retry, local model import, and stale RPC cannot override ready')
