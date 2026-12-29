@@ -48,7 +48,7 @@ jobs:
     name: Package macOS universal
     needs: version
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -91,6 +91,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.value }}
         run: |
           set -euo pipefail
+          brew install mingw-w64
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-gnu
           python3 scripts/build_skill.py
           cp build/skills/rallycut.skill "build/release/rallycut-skill-$VERSION.skill"
           if unzip -l build/skills/rallycut.skill | grep -Ei '\.(pt|pth|onnx|mp4|mov|mkv|mlpackage)'; then

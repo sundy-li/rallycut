@@ -230,6 +230,11 @@ func (p *Provisioner) verifyRuntime(ctx context.Context, root string, spec *Bund
 			return fmt.Errorf("已安装视频工具自检失败：%s", tool)
 		}
 	}
+	// Desktop analysis is the local Rust engine. The bundled Python tree is a
+	// leftover installer payload and no longer contains the analysis worker.
+	if analysis.Standalone() {
+		return nil
+	}
 	if err := p.ensureWeights(ctx); err != nil {
 		return err
 	}
@@ -297,6 +302,9 @@ func (p *Provisioner) provisionBundle(ctx context.Context, s BundleSpec) (string
 			if !commandWorks(ctx, filepath.Join(root, "bin", tool+".exe"), "-version") {
 				return fmt.Errorf("预制视频工具自检失败：%s", tool)
 			}
+		}
+		if analysis.Standalone() {
+			return nil
 		}
 		if err := p.ensureWeights(ctx); err != nil {
 			return err
